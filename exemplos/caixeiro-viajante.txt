@@ -1,0 +1,43 @@
+# Grafo do trabalho do caixeiro viajante: 10 cidades e 21 ligacoes.
+# O deposito e a cidade 1: a rota sai dela, visita cada uma das outras
+# cidades uma unica vez e volta para ela.
+# Os pesos sao os custos de deslocamento entre as cidades.
+#
+# O grafo e esparso de proposito: das 45 ligacoes possiveis entre 10
+# cidades apenas 21 existem. Por isso quase toda rota sorteada ao acaso e
+# impossivel, e o algoritmo genetico precisa tratar ligacao inexistente
+# com custo muito alto.
+NAO_DIRIGIDO
+
+V;1
+V;2
+V;3
+V;4
+V;8
+V;9
+V;10
+V;12
+V;13
+V;14
+
+A;a1;1;2;20
+A;a2;1;8;29
+A;a3;1;12;29
+A;a4;1;13;37
+A;a5;2;3;25
+A;a6;2;8;28
+A;a7;2;12;39
+A;a8;3;4;25
+A;a9;3;8;30
+A;a10;3;13;54
+A;a11;4;9;23
+A;a12;4;10;33
+A;a13;4;14;56
+A;a14;8;12;25
+A;a15;8;13;22
+A;a16;9;10;26
+A;a17;9;13;34
+A;a18;9;14;32
+A;a19;10;14;30
+A;a20;12;13;27
+A;a21;13;14;24

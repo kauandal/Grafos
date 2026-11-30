@@ -4,8 +4,8 @@ GRAFOS - profa. Fernanda Cunha
 Kauan Rocha Dalfovo
 Gustavo Odilon
 
-Trabalho T2: algoritmos DSATUR e A*
-Codigo fonte completo - 19/10/2026
+Trabalho T3: algoritmos geneticos aplicados ao caixeiro viajante
+Codigo fonte completo - 30/11/2026
 
 
 ================================================================
@@ -123,7 +123,6 @@ Codigo fonte completo - 19/10/2026
    109	    }
    110	}
 
-
 ================================================================
   Aresta.java  (70 linhas)
 ================================================================
@@ -199,9 +198,638 @@ Codigo fonte completo - 19/10/2026
     69	    }
     70	}
 
+================================================================
+  Individuo.java  (143 linhas)
+================================================================
+
+     1	import java.util.ArrayList;
+     2	import java.util.List;
+     3	
+     4	/**
+     5	 Um indivíduo da população do algoritmo genético: uma rota do caixeiro
+     6	 viajante.
+     7	
+     8	 O cromossomo é a lista das cidades intermediárias, na ordem em que são
+     9	 visitadas. O depósito não entra na lista porque ele é sempre o primeiro e
+    10	 sempre o último da rota. Guardar só o miolo tem duas vantagens: o
+    11	 cromossomo continua sendo uma permutação, que é o que os operadores PMX e
+    12	 mutação sabem manipular, e o depósito não corre o risco de ser trocado de
+    13	 lugar por um cruzamento.
+    14	
+    15	 Exemplo: a rota 1,2,3,4,9,10,14,13,8,12,1 é guardada como
+    16	 [2, 3, 4, 9, 10, 14, 13, 8, 12], com o depósito 1 implícito nas pontas.
+    17	 */
+    18	public class Individuo {
+    19	
+    20	    /** Cromossomo: as cidades intermediárias na ordem de visita. */
+    21	    private final List<Vertice> rota;
+    22	
+    23	    /** Custo total da rota, já com a penalidade das ligações inexistentes. */
+    24	    private double custo;
+    25	
+    26	    /** Quantas ligações da rota não existem no grafo. Zero indica rota viável. */
+    27	    private int ligacoesInexistentes;
+    28	
+    29	    public Individuo(List<Vertice> rota) {
+    30	        this.rota = rota;
+    31	    }
+    32	
+    33	    /**
+    34	     Calcula o custo da rota fechada depósito -> cidades -> depósito.
+    35	
+    36	     O enunciado manda aceitar rotas impossíveis como indivíduos válidos,
+    37	     dando às ligações inexistentes um custo muito alto. É o que acontece
+    38	     aqui: quando não existe aresta entre duas cidades consecutivas, a
+    39	     penalidade entra no lugar do peso e a ligação é contada.
+    40	
+    41	     Isso é essencial neste grafo. Das 362880 permutações possíveis, só 80
+    42	     formam rota viável, ou seja 0,02 por cento. A população inicial
+    43	     aleatória é inteiramente inviável, então o algoritmo precisa conseguir
+    44	     ordenar rotas ruins entre si. Penalizando por ligação, e não por rota,
+    45	     uma rota com quatro ligações faltando fica melhor que uma com cinco, e
+    46	     o algoritmo tem um caminho para descer até zero.
+    47	     */
+    48	    public void avaliar(Grafo grafo, Vertice deposito, double penalidade) {
+    49	        custo = 0;
+    50	        ligacoesInexistentes = 0;
+    51	
+    52	        Vertice anterior = deposito;
+    53	        for (int i = 0; i < rota.size(); i++) {
+    54	            custo += custoDoTrecho(grafo, anterior, rota.get(i), penalidade);
+    55	            anterior = rota.get(i);
+    56	        }
+    57	        // Volta ao depósito, que fecha o ciclo.
+    58	        custo += custoDoTrecho(grafo, anterior, deposito, penalidade);
+    59	    }
+    60	
+    61	    private double custoDoTrecho(Grafo grafo, Vertice de, Vertice para, double penalidade) {
+    62	        Aresta ligacao = grafo.arestaEntre(de, para);
+    63	        if (ligacao == null) {
+    64	            ligacoesInexistentes++;
+    65	            return penalidade;
+    66	        }
+    67	        return ligacao.getPeso();
+    68	    }
+    69	
+    70	    public List<Vertice> getRota() {
+    71	        return rota;
+    72	    }
+    73	
+    74	    public double getCusto() {
+    75	        return custo;
+    76	    }
+    77	
+    78	    public int getLigacoesInexistentes() {
+    79	        return ligacoesInexistentes;
+    80	    }
+    81	
+    82	    /** Rota viável é a que usa apenas ligações que existem no grafo. */
+    83	    public boolean isViavel() {
+    84	        return ligacoesInexistentes == 0;
+    85	    }
+    86	
+    87	    /** Cópia independente, para o filho não compartilhar a lista do pai. */
+    88	    public Individuo copiar() {
+    89	        return new Individuo(new ArrayList<>(rota));
+    90	    }
+    91	
+    92	    /** A rota completa, com o depósito no começo e no fim. */
+    93	    public List<Vertice> rotaCompleta(Vertice deposito) {
+    94	        List<Vertice> completa = new ArrayList<>();
+    95	        completa.add(deposito);
+    96	        completa.addAll(rota);
+    97	        completa.add(deposito);
+    98	        return completa;
+    99	    }
+   100	
+   101	    /**
+   102	     As arestas percorridas pela rota, para o desenho na tela. Trecho sem
+   103	     ligação no grafo não tem aresta para desenhar e por isso é omitido.
+   104	     */
+   105	    public List<Aresta> arestasDaRota(Grafo grafo, Vertice deposito) {
+   106	        List<Aresta> arestas = new ArrayList<>();
+   107	        List<Vertice> completa = rotaCompleta(deposito);
+   108	
+   109	        for (int i = 0; i < completa.size() - 1; i++) {
+   110	            Aresta a = grafo.arestaEntre(completa.get(i), completa.get(i + 1));
+   111	            if (a != null) {
+   112	                arestas.add(a);
+   113	            }
+   114	        }
+   115	        return arestas;
+   116	    }
+   117	
+   118	    /** A rota no formato do enunciado, por exemplo 1,2,3,4,9,10,14,13,8,12,1. */
+   119	    public String formatarRota(Vertice deposito) {
+   120	        String texto = "";
+   121	        for (Vertice v : rotaCompleta(deposito)) {
+   122	            texto += (texto.isEmpty() ? "" : ",") + v.getId();
+   123	        }
+   124	        return texto;
+   125	    }
+   126	
+   127	    /**
+   128	     Verdadeiro quando os dois indivíduos representam a mesma rota.
+   129	     Usado pelo critério de parada por convergência, que precisa contar
+   130	     quantos indivíduos da população repetem a melhor solução.
+   131	     */
+   132	    public boolean mesmaRota(Individuo outro) {
+   133	        if (rota.size() != outro.rota.size()) {
+   134	            return false;
+   135	        }
+   136	        for (int i = 0; i < rota.size(); i++) {
+   137	            if (rota.get(i) != outro.rota.get(i)) {
+   138	                return false;
+   139	            }
+   140	        }
+   141	        return true;
+   142	    }
+   143	}
 
 ================================================================
-  Grafo.java  (934 linhas)
+  AlgoritmoGenetico.java  (477 linhas)
+================================================================
+
+     1	import java.util.ArrayList;
+     2	import java.util.Collections;
+     3	import java.util.List;
+     4	import java.util.Random;
+     5	
+     6	/**
+     7	 Algoritmo genético aplicado ao problema do caixeiro viajante.
+     8	
+     9	 O objetivo é sair do depósito, visitar todas as demais cidades uma única
+    10	 vez cada uma e voltar ao depósito pelo menor custo possível.
+    11	
+    12	 Cada indivíduo da população é uma rota. A busca repete, a cada geração,
+    13	 três operadores: seleção por torneio, cruzamento PMX com dois pontos de
+    14	 corte e mutação por troca. A nova população é montada com estratégia
+    15	 elitista, ou seja, os melhores indivíduos passam intactos para a geração
+    16	 seguinte.
+    17	
+    18	 A classe avança uma geração por chamada de {@link #novaGeracao()}, em vez
+    19	 de rodar tudo de uma vez. É o que permite à tela perguntar ao usuário, no
+    20	 início de cada geração, se ele quer ver os indivíduos e seus custos.
+    21	 */
+    22	public class AlgoritmoGenetico {
+    23	
+    24	    /**
+    25	     Quantos indivíduos disputam cada torneio.
+    26	
+    27	     Dois é o bastante aqui. Com torneios maiores os melhores indivíduos
+    28	     vencem quase sempre, a população vira cópia do líder em poucas gerações
+    29	     e a busca para cedo demais, longe da melhor rota. Medindo em 200
+    30	     execuções, subir de dois para três derrubou de 66 para 50 por cento a
+    31	     chance de encontrar a rota ótima.
+    32	     */
+    33	    private static final int TAMANHO_TORNEIO = 2;
+    34	
+    35	    /** Percentual de indivíduos iguais que caracteriza população convergida. */
+    36	    private static final double PERCENTUAL_CONVERGENCIA = 80.0;
+    37	
+    38	    private final Grafo grafo;
+    39	    private final Vertice deposito;
+    40	    private final Parametros parametros;
+    41	    private final double penalidade;
+    42	    private final Random sorteio = new Random();
+    43	
+    44	    /** População atual, sempre mantida ordenada do menor para o maior custo. */
+    45	    private List<Individuo> populacao;
+    46	
+    47	    private int geracao;
+    48	
+    49	    public AlgoritmoGenetico(Grafo grafo, Vertice deposito, Parametros parametros) {
+    50	        if (grafo.getVertices().size() < 3) {
+    51	            throw new IllegalArgumentException(
+    52	                    "O caixeiro viajante precisa de pelo menos 3 cidades no grafo.");
+    53	        }
+    54	        parametros.validar();
+    55	
+    56	        this.grafo = grafo;
+    57	        this.deposito = deposito;
+    58	        this.parametros = parametros;
+    59	        this.penalidade = calcularPenalidade();
+    60	    }
+    61	
+    62	    /**
+    63	     Custo atribuído a uma ligação que não existe no grafo.
+    64	
+    65	     O enunciado pede que rotas impossíveis sejam indivíduos válidos, com
+    66	     custo tendendo ao infinito nas ligações inexistentes. O valor não pode
+    67	     ser qualquer um: ele precisa ser maior que o custo de qualquer rota
+    68	     completa, senão uma rota impossível barata poderia ganhar de uma rota
+    69	     possível cara, e o algoritmo passaria a perseguir a solução errada.
+    70	
+    71	     Uma rota tem tantas ligações quanto cidades, e nenhuma ligação custa
+    72	     mais que o maior peso do grafo. Logo o maior custo possível de uma rota
+    73	     completa é o número de cidades vezes o maior peso. Somando um a esse
+    74	     produto, qualquer rota com uma ligação faltando já perde para qualquer
+    75	     rota completa, e entre duas rotas impossíveis ganha a que tem menos
+    76	     ligações faltando.
+    77	     */
+    78	    private double calcularPenalidade() {
+    79	        double maiorPeso = 1;
+    80	        for (Aresta a : grafo.getArestas()) {
+    81	            maiorPeso = Math.max(maiorPeso, a.getPeso());
+    82	        }
+    83	        return maiorPeso * grafo.getVertices().size() + 1;
+    84	    }
+    85	
+    86	    /**
+    87	     Monta a população inicial sorteando rotas aleatórias, como pede o
+    88	     enunciado. Cada indivíduo é um embaralhamento das cidades, o que
+    89	     garante que toda rota sorteada visita cada cidade uma única vez.
+    90	     */
+    91	    public void inicializar() {
+    92	        geracao = 0;
+    93	        populacao = new ArrayList<>();
+    94	
+    95	        List<Vertice> cidades = cidadesSemDeposito();
+    96	        for (int i = 0; i < parametros.tamanhoPopulacao; i++) {
+    97	            List<Vertice> rota = new ArrayList<>(cidades);
+    98	            Collections.shuffle(rota, sorteio);
+    99	            populacao.add(new Individuo(rota));
+   100	        }
+   101	
+   102	        avaliarEOrdenar();
+   103	    }
+   104	
+   105	    /**
+   106	     Avança uma geração.
+   107	
+   108	     O intervalo de geração diz qual percentual da população é substituído.
+   109	     O restante são os melhores indivíduos, que passam direto: é a
+   110	     estratégia elitista, que impede a melhor solução já encontrada de ser
+   111	     perdida por azar no sorteio.
+   112	
+   113	     As vagas abertas são preenchidas por filhos gerados a partir de pais
+   114	     escolhidos por torneio, cruzados por PMX e sujeitos a mutação.
+   115	     */
+   116	    public void novaGeracao() {
+   117	        List<Individuo> nova = new ArrayList<>();
+   118	        int mantidos = quantidadeMantida();
+   119	
+   120	        // Rota repetida é pulada na hora de montar a elite. Guardar várias
+   121	        // cópias do mesmo indivíduo encheria a população de clones, e aí o
+   122	        // cruzamento passa a recombinar rotas iguais: a busca para por
+   123	        // convergência numa solução que não é a melhor. Pular as repetidas
+   124	        // foi, das três correções que fizemos, a que mais melhorou o
+   125	        // resultado.
+   126	        for (Individuo candidato : populacao) {
+   127	            if (nova.size() >= mantidos) {
+   128	                break;
+   129	            }
+   130	            if (!repetida(nova, candidato)) {
+   131	                nova.add(candidato);
+   132	            }
+   133	        }
+   134	
+   135	        while (nova.size() < parametros.tamanhoPopulacao) {
+   136	            Individuo pai1 = torneio();
+   137	            Individuo pai2 = torneio();
+   138	
+   139	            for (Individuo filho : cruzar(pai1, pai2)) {
+   140	                if (nova.size() < parametros.tamanhoPopulacao) {
+   141	                    mutar(filho);
+   142	                    nova.add(filho);
+   143	                }
+   144	            }
+   145	        }
+   146	
+   147	        populacao = nova;
+   148	        avaliarEOrdenar();
+   149	        geracao++;
+   150	    }
+   151	
+   152	    /**
+   153	     Quantos indivíduos no máximo sobrevivem de uma geração para a outra.
+   154	     Pelo menos um sempre sobrevive, mesmo com intervalo de geração de 100
+   155	     por cento, porque sem isso não haveria elitismo.
+   156	
+   157	     O número é um teto: se a população tiver menos rotas distintas que isso,
+   158	     sobrevivem menos, e as vagas restantes recebem filhos novos.
+   159	     */
+   160	    public int quantidadeMantida() {
+   161	        int substituidos = (int) Math.round(
+   162	                parametros.tamanhoPopulacao * parametros.intervaloGeracao / 100.0);
+   163	        return Math.max(1, parametros.tamanhoPopulacao - substituidos);
+   164	    }
+   165	
+   166	    /** Verdadeiro quando a lista já contém um indivíduo com a mesma rota. */
+   167	    private boolean repetida(List<Individuo> lista, Individuo candidato) {
+   168	        for (Individuo individuo : lista) {
+   169	            if (individuo.mesmaRota(candidato)) {
+   170	                return true;
+   171	            }
+   172	        }
+   173	        return false;
+   174	    }
+   175	
+   176	    // ============================================================
+   177	    // OPERADORES
+   178	    // ============================================================
+   179	
+   180	    /**
+   181	     Seleção por torneio: sorteia alguns indivíduos da população e devolve o
+   182	     de menor custo entre eles.
+   183	
+   184	     Comparada com a roleta, a vantagem do torneio aqui é não depender da
+   185	     escala dos custos. Como as rotas impossíveis recebem penalidade alta, os
+   186	     custos da população inicial variam muito, e a roleta daria a quase toda
+   187	     a população uma fatia parecida. O torneio compara os indivíduos dois a
+   188	     dois e continua funcionando.
+   189	     */
+   190	    private Individuo torneio() {
+   191	        Individuo melhor = populacao.get(sorteio.nextInt(populacao.size()));
+   192	
+   193	        for (int i = 1; i < TAMANHO_TORNEIO; i++) {
+   194	            Individuo desafiante = populacao.get(sorteio.nextInt(populacao.size()));
+   195	            if (desafiante.getCusto() < melhor.getCusto()) {
+   196	                melhor = desafiante;
+   197	            }
+   198	        }
+   199	        return melhor;
+   200	    }
+   201	
+   202	    /**
+   203	     Gera dois filhos a partir de dois pais. A taxa de cruzamento decide se
+   204	     o PMX é aplicado; quando não é, os filhos são cópias dos pais e seguem
+   205	     para a nova população sujeitos apenas à mutação.
+   206	
+   207	     Os dois pontos de corte são sorteados a cada cruzamento.
+   208	     */
+   209	    private List<Individuo> cruzar(Individuo pai1, Individuo pai2) {
+   210	        List<Individuo> filhos = new ArrayList<>();
+   211	
+   212	        if (sorteio.nextDouble() * 100 >= parametros.taxaCruzamento) {
+   213	            filhos.add(pai1.copiar());
+   214	            filhos.add(pai2.copiar());
+   215	            return filhos;
+   216	        }
+   217	
+   218	        int tamanho = pai1.getRota().size();
+   219	        int corte1 = sorteio.nextInt(tamanho);
+   220	        int corte2 = sorteio.nextInt(tamanho);
+   221	        if (corte1 > corte2) {
+   222	            int troca = corte1;
+   223	            corte1 = corte2;
+   224	            corte2 = troca;
+   225	        }
+   226	
+   227	        // Os dois filhos usam os mesmos cortes, trocando o papel dos pais.
+   228	        filhos.add(pmx(pai1, pai2, corte1, corte2));
+   229	        filhos.add(pmx(pai2, pai1, corte1, corte2));
+   230	        return filhos;
+   231	    }
+   232	
+   233	    /**
+   234	     Cruzamento PMX (Partially Mapped Crossover) com dois pontos de corte.
+   235	
+   236	     Primeiro o trecho entre os cortes é copiado do primeiro pai para o
+   237	     filho, nas mesmas posições. Depois as posições de fora recebem os genes
+   238	     do segundo pai.
+   239	
+   240	     O problema é que um gene do segundo pai pode já ter entrado no trecho
+   241	     copiado, e repetir cidade tornaria a rota inválida. Quando isso ocorre,
+   242	     o PMX usa o mapeamento entre os dois pais: localiza a posição do gene
+   243	     repetido dentro do trecho do primeiro pai e troca pelo gene que o
+   244	     segundo pai tem naquela mesma posição. Como o substituto também pode
+   245	     estar repetido, o processo se repete até cair em um gene livre.
+   246	
+   247	     É essa correção que garante que o filho continue sendo uma permutação,
+   248	     ou seja, uma rota que visita cada cidade exatamente uma vez.
+   249	     */
+   250	    private Individuo pmx(Individuo pai1, Individuo pai2, int corte1, int corte2) {
+   251	        List<Vertice> rotaPai1 = pai1.getRota();
+   252	        List<Vertice> rotaPai2 = pai2.getRota();
+   253	        int tamanho = rotaPai1.size();
+   254	
+   255	        List<Vertice> filho = new ArrayList<>(Collections.nCopies(tamanho, (Vertice) null));
+   256	
+   257	        // Trecho entre os cortes, copiado do primeiro pai.
+   258	        for (int i = corte1; i <= corte2; i++) {
+   259	            filho.set(i, rotaPai1.get(i));
+   260	        }
+   261	
+   262	        // Posições de fora do trecho, vindas do segundo pai.
+   263	        for (int i = 0; i < tamanho; i++) {
+   264	            if (i >= corte1 && i <= corte2) {
+   265	                continue;
+   266	            }
+   267	
+   268	            Vertice gene = rotaPai2.get(i);
+   269	            int repetido = posicaoNoTrecho(rotaPai1, corte1, corte2, gene);
+   270	            while (repetido >= 0) {
+   271	                gene = rotaPai2.get(repetido);
+   272	                repetido = posicaoNoTrecho(rotaPai1, corte1, corte2, gene);
+   273	            }
+   274	            filho.set(i, gene);
+   275	        }
+   276	
+   277	        return new Individuo(filho);
+   278	    }
+   279	
+   280	    /**
+   281	     Posição da cidade dentro do trecho copiado, ou -1 quando ela não está
+   282	     no trecho. Achar a cidade significa que ela já entrou no filho e que o
+   283	     mapeamento do PMX precisa ser aplicado.
+   284	     */
+   285	    private int posicaoNoTrecho(List<Vertice> rota, int corte1, int corte2, Vertice cidade) {
+   286	        for (int i = corte1; i <= corte2; i++) {
+   287	            if (rota.get(i) == cidade) {
+   288	                return i;
+   289	            }
+   290	        }
+   291	        return -1;
+   292	    }
+   293	
+   294	    /**
+   295	     Mutação por troca: cada posição da rota tem, pela taxa de mutação, a
+   296	     chance de trocar de lugar com outra posição sorteada. A rota continua
+   297	     sendo uma permutação depois da troca, e por isso continua válida.
+   298	
+   299	     A taxa vale por gene, e não por indivíduo, que é como a taxa de mutação
+   300	     é definida na literatura de algoritmos genéticos. Com nove cidades e
+   301	     taxa de 1 por cento, cerca de 9 por cento dos filhos sofrem alguma
+   302	     troca. Aplicada ao indivíduo inteiro a mutação ficaria rara demais para
+   303	     repor a variedade que o cruzamento consome.
+   304	
+   305	     A mutação é o que reintroduz variedade. Sem ela a população converge
+   306	     cedo demais para uma solução boa mas não ótima, porque o cruzamento só
+   307	     recombina o que já existe.
+   308	     */
+   309	    private void mutar(Individuo individuo) {
+   310	        List<Vertice> rota = individuo.getRota();
+   311	
+   312	        for (int i = 0; i < rota.size(); i++) {
+   313	            if (sorteio.nextDouble() * 100 >= parametros.taxaMutacao) {
+   314	                continue;
+   315	            }
+   316	            int j = sorteio.nextInt(rota.size());
+   317	
+   318	            Vertice troca = rota.get(i);
+   319	            rota.set(i, rota.get(j));
+   320	            rota.set(j, troca);
+   321	        }
+   322	    }
+   323	
+   324	    // ============================================================
+   325	    // ESTADO DA BUSCA
+   326	    // ============================================================
+   327	
+   328	    private void avaliarEOrdenar() {
+   329	        for (Individuo individuo : populacao) {
+   330	            individuo.avaliar(grafo, deposito, penalidade);
+   331	        }
+   332	        populacao.sort((a, b) -> Double.compare(a.getCusto(), b.getCusto()));
+   333	    }
+   334	
+   335	    private List<Vertice> cidadesSemDeposito() {
+   336	        List<Vertice> cidades = new ArrayList<>();
+   337	        for (Vertice v : grafo.getVertices()) {
+   338	            if (v != deposito) {
+   339	                cidades.add(v);
+   340	            }
+   341	        }
+   342	        return cidades;
+   343	    }
+   344	
+   345	    public int getGeracao() {
+   346	        return geracao;
+   347	    }
+   348	
+   349	    public Vertice getDeposito() {
+   350	        return deposito;
+   351	    }
+   352	
+   353	    public double getPenalidade() {
+   354	        return penalidade;
+   355	    }
+   356	
+   357	    public List<Individuo> getPopulacao() {
+   358	        return populacao;
+   359	    }
+   360	
+   361	    /** O melhor indivíduo da população atual, que é o primeiro da lista ordenada. */
+   362	    public Individuo getMelhor() {
+   363	        return populacao.get(0);
+   364	    }
+   365	
+   366	    /**
+   367	     Percentual da população que repete exatamente a melhor rota.
+   368	     É a medida usada pelo critério de parada por convergência.
+   369	     */
+   370	    public double percentualIguais() {
+   371	        Individuo melhor = getMelhor();
+   372	        int iguais = 0;
+   373	
+   374	        for (Individuo individuo : populacao) {
+   375	            if (individuo.mesmaRota(melhor)) {
+   376	                iguais++;
+   377	            }
+   378	        }
+   379	        return 100.0 * iguais / populacao.size();
+   380	    }
+   381	
+   382	    /**
+   383	     Critério de parada por convergência: 80 por cento da população com a
+   384	     mesma solução. A partir daí o cruzamento só recombina rotas iguais e a
+   385	     busca não tem mais de onde tirar soluções novas.
+   386	     */
+   387	    public boolean convergiu() {
+   388	        return percentualIguais() >= PERCENTUAL_CONVERGENCIA;
+   389	    }
+   390	
+   391	    /** Quantos indivíduos da população atual representam rota possível. */
+   392	    public int quantidadeViaveis() {
+   393	        int viaveis = 0;
+   394	        for (Individuo individuo : populacao) {
+   395	            if (individuo.isViavel()) {
+   396	                viaveis++;
+   397	            }
+   398	        }
+   399	        return viaveis;
+   400	    }
+   401	
+   402	    /** Lista os melhores indivíduos e seus custos, para exibição na tela. */
+   403	    public String formatarMelhores(int quantos) {
+   404	        String texto = "";
+   405	        int limite = Math.min(quantos, populacao.size());
+   406	
+   407	        for (int i = 0; i < limite; i++) {
+   408	            Individuo individuo = populacao.get(i);
+   409	            texto += String.format("  %2d) custo %-8s %s", i + 1,
+   410	                    Aresta.formatarPeso(individuo.getCusto()),
+   411	                    individuo.formatarRota(deposito));
+   412	
+   413	            if (!individuo.isViavel()) {
+   414	                texto += "   (rota impossível: " + individuo.getLigacoesInexistentes()
+   415	                        + " ligações inexistentes)";
+   416	            }
+   417	            texto += "\n";
+   418	        }
+   419	        return texto;
+   420	    }
+   421	
+   422	    // ============================================================
+   423	    // PARÂMETROS
+   424	    // ============================================================
+   425	
+   426	    /**
+   427	     Parâmetros configuráveis da busca, com os limites exigidos pelo
+   428	     enunciado. A validação acontece antes de a busca começar, para o
+   429	     usuário receber a mensagem de erro em vez de um resultado sem sentido.
+   430	     */
+   431	    public static class Parametros {
+   432	
+   433	        /**
+   434	         O trabalho exige no mínimo 100, mas o padrão aqui é 300. Medindo em
+   435	         200 execuções, com 100 indivíduos a melhor rota aparece em 66 por
+   436	         cento das vezes e com 300 em 97 por cento. Aumentar o número de
+   437	         gerações quase não muda nada: o que falta numa população pequena é
+   438	         variedade, e variedade perdida não volta com mais gerações.
+   439	         */
+   440	        public int tamanhoPopulacao = 300;
+   441	
+   442	        /** Percentual da população substituído a cada geração. */
+   443	        public int intervaloGeracao = 80;
+   444	
+   445	        /** Percentual de casais que efetivamente cruzam, entre 60 e 80. */
+   446	        public double taxaCruzamento = 70;
+   447	
+   448	        /** Percentual de filhos que sofrem mutação, entre 0,5 e 1. */
+   449	        public double taxaMutacao = 1.0;
+   450	
+   451	        /** Número máximo de gerações, no mínimo 50. */
+   452	        public int maxGeracoes = 50;
+   453	
+   454	        public void validar() {
+   455	            if (tamanhoPopulacao < 100) {
+   456	                throw new IllegalArgumentException(
+   457	                        "A população deve ter no mínimo 100 indivíduos.");
+   458	            }
+   459	            if (intervaloGeracao < 1 || intervaloGeracao > 100) {
+   460	                throw new IllegalArgumentException(
+   461	                        "O intervalo de geração deve ficar entre 1 e 100 por cento.");
+   462	            }
+   463	            if (taxaCruzamento < 60 || taxaCruzamento > 80) {
+   464	                throw new IllegalArgumentException(
+   465	                        "A taxa de cruzamento deve ficar entre 60 e 80 por cento.");
+   466	            }
+   467	            if (taxaMutacao < 0.5 || taxaMutacao > 1) {
+   468	                throw new IllegalArgumentException(
+   469	                        "A taxa de mutação deve ficar entre 0,5 e 1 por cento.");
+   470	            }
+   471	            if (maxGeracoes < 50) {
+   472	                throw new IllegalArgumentException(
+   473	                        "O número máximo de gerações deve ser no mínimo 50.");
+   474	            }
+   475	        }
+   476	    }
+   477	}
+
+================================================================
+  Grafo.java  (958 linhas)
 ================================================================
 
      1	import java.util.ArrayList;
@@ -271,874 +899,897 @@ Codigo fonte completo - 19/10/2026
     65	    }
     66	
     67	    /**
-    68	     Arestas incidentes sobre cada vértice, ignorando o sentido.
-    69	     Em grafo não dirigido isso já é a própria lista de adjacência. Em grafo
-    70	     dirigido a lista de adjacência guarda apenas os arcos que saem do vértice,
-    71	     por isso o mapa precisa ser montado à parte. Usado só pelo Prim, que
-    72	     trabalha sobre o grafo subjacente.
-    73	     */
-    74	    private Map<Vertice, List<Aresta>> incidenciaSemSentido() {
-    75	        Map<Vertice, List<Aresta>> mapa = new HashMap<>();
-    76	        for (Vertice v : vertices) {
-    77	            mapa.put(v, new ArrayList<>());
-    78	        }
-    79	        for (Aresta a : arestas) {
-    80	            mapa.get(a.getOrigem()).add(a);
-    81	            if (!a.isLaco()) {
-    82	                mapa.get(a.getDestino()).add(a);
-    83	            }
-    84	        }
-    85	        return mapa;
-    86	    }
-    87	
-    88	    // ============================================================
-    89	    // OPERAÇÕES BÁSICAS
-    90	    // ============================================================
-    91	
-    92	    /** Insere no grafo um novo vértice isolado. */
-    93	    public void inserirVertice(String id) {
-    94	        validarNovoVertice(id);
-    95	        vertices.add(new Vertice(id));
-    96	    }
-    97	
-    98	    /**
-    99	     Insere um vértice isolado com coordenada geográfica, em graus decimais.
-   100	     A coordenada é usada pela heurística do A*.
-   101	     */
-   102	    public void inserirVertice(String id, double latitude, double longitude) {
-   103	        validarNovoVertice(id);
-   104	        vertices.add(new Vertice(id, latitude, longitude));
-   105	    }
-   106	
-   107	    private void validarNovoVertice(String id) {
-   108	        if (id == null || id.trim().isEmpty()) {
-   109	            throw new IllegalArgumentException("O identificador do vértice não pode ser vazio.");
-   110	        }
-   111	        if (buscarVertice(id) != null) {
-   112	            throw new IllegalArgumentException("Já existe um vértice com o identificador: " + id);
-   113	        }
-   114	    }
+    68	     Ligação de menor peso entre dois vértices, ou null quando não existe
+    69	     ligação entre eles. A busca percorre a lista de adjacência do primeiro
+    70	     vértice, que é exatamente a representação exigida pelo trabalho.
+    71	
+    72	     Em grafo dirigido encontra apenas arco que sai de v, porque a lista de
+    73	     adjacência de v guarda só os arcos de saída. Havendo mais de uma ligação
+    74	     entre o mesmo par, vale a de menor peso, que é a que qualquer rota
+    75	     preferiria usar.
+    76	
+    77	     Usado pelo algoritmo genético para custear cada trecho da rota do
+    78	     caixeiro viajante e para saber quando um trecho não existe.
+    79	     */
+    80	    public Aresta arestaEntre(Vertice v, Vertice w) {
+    81	        Aresta menor = null;
+    82	
+    83	        for (Aresta a : v.getAdjacencias()) {
+    84	            if (a.oposto(v) == w && (menor == null || a.getPeso() < menor.getPeso())) {
+    85	                menor = a;
+    86	            }
+    87	        }
+    88	        return menor;
+    89	    }
+    90	
+    91	    /**
+    92	     Arestas incidentes sobre cada vértice, ignorando o sentido.
+    93	     Em grafo não dirigido isso já é a própria lista de adjacência. Em grafo
+    94	     dirigido a lista de adjacência guarda apenas os arcos que saem do vértice,
+    95	     por isso o mapa precisa ser montado à parte. Usado só pelo Prim, que
+    96	     trabalha sobre o grafo subjacente.
+    97	     */
+    98	    private Map<Vertice, List<Aresta>> incidenciaSemSentido() {
+    99	        Map<Vertice, List<Aresta>> mapa = new HashMap<>();
+   100	        for (Vertice v : vertices) {
+   101	            mapa.put(v, new ArrayList<>());
+   102	        }
+   103	        for (Aresta a : arestas) {
+   104	            mapa.get(a.getOrigem()).add(a);
+   105	            if (!a.isLaco()) {
+   106	                mapa.get(a.getDestino()).add(a);
+   107	            }
+   108	        }
+   109	        return mapa;
+   110	    }
+   111	
+   112	    // ============================================================
+   113	    // OPERAÇÕES BÁSICAS
+   114	    // ============================================================
    115	
-   116	    /** Insere no grafo uma aresta/arco entre os vértices v e w. */
-   117	    public void inserirAresta(String idAresta, String idOrigem, String idDestino, double peso) {
-   118	        if (idAresta == null || idAresta.trim().isEmpty()) {
-   119	            throw new IllegalArgumentException("O identificador da aresta/arco não pode ser vazio.");
-   120	        }
-   121	        if (buscarAresta(idAresta) != null) {
-   122	            throw new IllegalArgumentException("Já existe uma aresta/arco com o identificador: " + idAresta);
-   123	        }
-   124	
-   125	        Vertice origem = buscarVertice(idOrigem);
-   126	        Vertice destino = buscarVertice(idDestino);
-   127	
-   128	        if (origem == null) {
-   129	            throw new IllegalArgumentException("O vértice de origem não existe: " + idOrigem);
-   130	        }
-   131	        if (destino == null) {
-   132	            throw new IllegalArgumentException("O vértice de destino não existe: " + idDestino);
-   133	        }
-   134	
-   135	        Aresta aresta = new Aresta(idAresta, origem, destino, peso);
-   136	        arestas.add(aresta);
-   137	
-   138	        origem.adicionarAresta(aresta);
+   116	    /** Insere no grafo um novo vértice isolado. */
+   117	    public void inserirVertice(String id) {
+   118	        validarNovoVertice(id);
+   119	        vertices.add(new Vertice(id));
+   120	    }
+   121	
+   122	    /**
+   123	     Insere um vértice isolado com coordenada geográfica, em graus decimais.
+   124	     A coordenada é usada pela heurística do A*.
+   125	     */
+   126	    public void inserirVertice(String id, double latitude, double longitude) {
+   127	        validarNovoVertice(id);
+   128	        vertices.add(new Vertice(id, latitude, longitude));
+   129	    }
+   130	
+   131	    private void validarNovoVertice(String id) {
+   132	        if (id == null || id.trim().isEmpty()) {
+   133	            throw new IllegalArgumentException("O identificador do vértice não pode ser vazio.");
+   134	        }
+   135	        if (buscarVertice(id) != null) {
+   136	            throw new IllegalArgumentException("Já existe um vértice com o identificador: " + id);
+   137	        }
+   138	    }
    139	
-   140	        // Em grafo não dirigido a aresta incide nas duas extremidades.
-   141	        // No laço a aresta é registrada uma única vez para não duplicar.
-   142	        if (!dirigido && !aresta.isLaco()) {
-   143	            destino.adicionarAresta(aresta);
+   140	    /** Insere no grafo uma aresta/arco entre os vértices v e w. */
+   141	    public void inserirAresta(String idAresta, String idOrigem, String idDestino, double peso) {
+   142	        if (idAresta == null || idAresta.trim().isEmpty()) {
+   143	            throw new IllegalArgumentException("O identificador da aresta/arco não pode ser vazio.");
    144	        }
-   145	    }
-   146	
-   147	    /** Remove a ligação (aresta/arco) identificada. */
-   148	    public void removerAresta(String idAresta) {
-   149	        Aresta aresta = buscarAresta(idAresta);
-   150	        if (aresta == null) {
-   151	            throw new IllegalArgumentException("Aresta/arco não encontrado: " + idAresta);
-   152	        }
-   153	
-   154	        aresta.getOrigem().removerAresta(aresta);
-   155	        if (!dirigido && !aresta.isLaco()) {
-   156	            aresta.getDestino().removerAresta(aresta);
+   145	        if (buscarAresta(idAresta) != null) {
+   146	            throw new IllegalArgumentException("Já existe uma aresta/arco com o identificador: " + idAresta);
+   147	        }
+   148	
+   149	        Vertice origem = buscarVertice(idOrigem);
+   150	        Vertice destino = buscarVertice(idDestino);
+   151	
+   152	        if (origem == null) {
+   153	            throw new IllegalArgumentException("O vértice de origem não existe: " + idOrigem);
+   154	        }
+   155	        if (destino == null) {
+   156	            throw new IllegalArgumentException("O vértice de destino não existe: " + idDestino);
    157	        }
    158	
-   159	        arestas.remove(aresta);
-   160	    }
+   159	        Aresta aresta = new Aresta(idAresta, origem, destino, peso);
+   160	        arestas.add(aresta);
    161	
-   162	    /** Remove o vértice e, por consequência, todas as suas ligações. */
-   163	    public void removerVertice(String idVertice) {
-   164	        Vertice vertice = buscarVertice(idVertice);
-   165	        if (vertice == null) {
-   166	            throw new IllegalArgumentException("Vértice não encontrado: " + idVertice);
-   167	        }
-   168	
-   169	        List<String> paraRemover = new ArrayList<>();
-   170	        for (Aresta a : arestas) {
-   171	            if (a.incideEm(vertice)) {
-   172	                paraRemover.add(a.getId());
-   173	            }
-   174	        }
-   175	        for (String idAresta : paraRemover) {
-   176	            removerAresta(idAresta);
-   177	        }
-   178	
-   179	        vertices.remove(vertice);
-   180	    }
-   181	
-   182	    // ============================================================
-   183	    // CONSULTAS
-   184	    // ============================================================
+   162	        origem.adicionarAresta(aresta);
+   163	
+   164	        // Em grafo não dirigido a aresta incide nas duas extremidades.
+   165	        // No laço a aresta é registrada uma única vez para não duplicar.
+   166	        if (!dirigido && !aresta.isLaco()) {
+   167	            destino.adicionarAresta(aresta);
+   168	        }
+   169	    }
+   170	
+   171	    /** Remove a ligação (aresta/arco) identificada. */
+   172	    public void removerAresta(String idAresta) {
+   173	        Aresta aresta = buscarAresta(idAresta);
+   174	        if (aresta == null) {
+   175	            throw new IllegalArgumentException("Aresta/arco não encontrado: " + idAresta);
+   176	        }
+   177	
+   178	        aresta.getOrigem().removerAresta(aresta);
+   179	        if (!dirigido && !aresta.isLaco()) {
+   180	            aresta.getDestino().removerAresta(aresta);
+   181	        }
+   182	
+   183	        arestas.remove(aresta);
+   184	    }
    185	
-   186	    /** Verifica se v e w são vizinhos (adjacentes). */
-   187	    public boolean saoAdjacentes(String idV, String idW) {
-   188	        Vertice v = buscarVertice(idV);
-   189	        Vertice w = buscarVertice(idW);
-   190	
-   191	        if (v == null || w == null) {
-   192	            return false;
-   193	        }
-   194	
-   195	        for (Aresta a : v.getAdjacencias()) {
-   196	            if (dirigido) {
-   197	                if (a.getOrigem() == v && a.getDestino() == w) {
-   198	                    return true;
-   199	                }
-   200	            } else {
-   201	                if (a.incideEm(v) && a.incideEm(w)) {
-   202	                    return true;
-   203	                }
-   204	            }
-   205	        }
-   206	        return false;
-   207	    }
-   208	
-   209	    /** Retorna o valor (peso) associado a uma aresta/arco. */
-   210	    public double retornarValorAresta(String idAresta) {
-   211	        Aresta aresta = buscarAresta(idAresta);
-   212	        if (aresta == null) {
-   213	            throw new IllegalArgumentException("Aresta/arco não encontrado: " + idAresta);
-   214	        }
-   215	        return aresta.getPeso();
-   216	    }
-   217	
-   218	    /** Retorna, em texto, as extremidades de uma aresta/arco. */
-   219	    public String formatarExtremidades(String idAresta) {
-   220	        Aresta aresta = buscarAresta(idAresta);
-   221	        if (aresta == null) {
-   222	            throw new IllegalArgumentException("Aresta/arco não encontrado: " + idAresta);
-   223	        }
-   224	
-   225	        String texto = "Aresta/arco: " + aresta.getId() + "\n";
-   226	
-   227	        if (dirigido) {
-   228	            texto += "Extremidade inicial (cauda): " + aresta.getOrigem().getId() + "\n";
-   229	            texto += "Extremidade final (cabeça): " + aresta.getDestino().getId() + "\n";
-   230	        } else {
-   231	            texto += "Extremidade 1: " + aresta.getOrigem().getId() + "\n";
-   232	            texto += "Extremidade 2: " + aresta.getDestino().getId() + "\n";
-   233	        }
-   234	
-   235	        return texto + "Peso: " + aresta.getPesoFormatado();
-   236	    }
-   237	
-   238	    // ============================================================
-   239	    // LISTA DE ADJACÊNCIA EM TEXTO
-   240	    // ============================================================
+   186	    /** Remove o vértice e, por consequência, todas as suas ligações. */
+   187	    public void removerVertice(String idVertice) {
+   188	        Vertice vertice = buscarVertice(idVertice);
+   189	        if (vertice == null) {
+   190	            throw new IllegalArgumentException("Vértice não encontrado: " + idVertice);
+   191	        }
+   192	
+   193	        List<String> paraRemover = new ArrayList<>();
+   194	        for (Aresta a : arestas) {
+   195	            if (a.incideEm(vertice)) {
+   196	                paraRemover.add(a.getId());
+   197	            }
+   198	        }
+   199	        for (String idAresta : paraRemover) {
+   200	            removerAresta(idAresta);
+   201	        }
+   202	
+   203	        vertices.remove(vertice);
+   204	    }
+   205	
+   206	    // ============================================================
+   207	    // CONSULTAS
+   208	    // ============================================================
+   209	
+   210	    /** Verifica se v e w são vizinhos (adjacentes). */
+   211	    public boolean saoAdjacentes(String idV, String idW) {
+   212	        Vertice v = buscarVertice(idV);
+   213	        Vertice w = buscarVertice(idW);
+   214	
+   215	        if (v == null || w == null) {
+   216	            return false;
+   217	        }
+   218	
+   219	        for (Aresta a : v.getAdjacencias()) {
+   220	            if (dirigido) {
+   221	                if (a.getOrigem() == v && a.getDestino() == w) {
+   222	                    return true;
+   223	                }
+   224	            } else {
+   225	                if (a.incideEm(v) && a.incideEm(w)) {
+   226	                    return true;
+   227	                }
+   228	            }
+   229	        }
+   230	        return false;
+   231	    }
+   232	
+   233	    /** Retorna o valor (peso) associado a uma aresta/arco. */
+   234	    public double retornarValorAresta(String idAresta) {
+   235	        Aresta aresta = buscarAresta(idAresta);
+   236	        if (aresta == null) {
+   237	            throw new IllegalArgumentException("Aresta/arco não encontrado: " + idAresta);
+   238	        }
+   239	        return aresta.getPeso();
+   240	    }
    241	
-   242	    public String formatarGrafo() {
-   243	        String texto = "========== LISTA DE ADJACÊNCIA ==========\n";
-   244	        texto += dirigido ? "Tipo: GRAFO DIRIGIDO\n" : "Tipo: GRAFO NÃO DIRIGIDO\n";
-   245	
-   246	        if (vertices.isEmpty()) {
-   247	            return texto + "O grafo não possui vértices.";
-   248	        }
-   249	
-   250	        for (Vertice v : vertices) {
-   251	            texto += v.getId() + " -> ";
-   252	
-   253	            if (v.getAdjacencias().isEmpty()) {
-   254	                texto += "(isolado)\n";
-   255	                continue;
-   256	            }
-   257	
-   258	            for (Aresta a : v.getAdjacencias()) {
-   259	                String ligacao = dirigido ? " -> " : " -- ";
-   260	                texto += "[" + a.getId() + ligacao + a.oposto(v).getId()
-   261	                        + ", peso=" + a.getPesoFormatado() + "] ";
-   262	            }
-   263	            texto += "\n";
-   264	        }
-   265	        return texto.trim();
-   266	    }
-   267	
-   268	    // ============================================================
-   269	    // ALGORITMO DE PRIM: ÁRVORE GERADORA MÍNIMA
-   270	    // ============================================================
-   271	
-   272	    /**
-   273	     * Algoritmo de Prim sobre o grafo.
-   274	     *
-   275	     * A árvore geradora mínima é propriedade do grafo: o custo total é o
-   276	     * mesmo independente do vértice por onde a construção começa, por isso
-   277	     * o ponto de partida não é parâmetro. A árvore cresce a partir do
-   278	     * primeiro vértice da lista.
-   279	     *
-   280	     * Prim é definido para grafo não dirigido. Em grafo dirigido o
-   281	     * algoritmo é aplicado sobre o grafo subjacente, ignorando o sentido.
-   282	     * Se o grafo for desconexo, o resultado é uma floresta geradora
-   283	     * mínima, com uma árvore por componente.
-   284	     */
-   285	    public ResultadoAGM prim() {
-   286	        if (vertices.isEmpty()) {
-   287	            throw new IllegalStateException("O grafo não possui vértices.");
+   242	    /** Retorna, em texto, as extremidades de uma aresta/arco. */
+   243	    public String formatarExtremidades(String idAresta) {
+   244	        Aresta aresta = buscarAresta(idAresta);
+   245	        if (aresta == null) {
+   246	            throw new IllegalArgumentException("Aresta/arco não encontrado: " + idAresta);
+   247	        }
+   248	
+   249	        String texto = "Aresta/arco: " + aresta.getId() + "\n";
+   250	
+   251	        if (dirigido) {
+   252	            texto += "Extremidade inicial (cauda): " + aresta.getOrigem().getId() + "\n";
+   253	            texto += "Extremidade final (cabeça): " + aresta.getDestino().getId() + "\n";
+   254	        } else {
+   255	            texto += "Extremidade 1: " + aresta.getOrigem().getId() + "\n";
+   256	            texto += "Extremidade 2: " + aresta.getDestino().getId() + "\n";
+   257	        }
+   258	
+   259	        return texto + "Peso: " + aresta.getPesoFormatado();
+   260	    }
+   261	
+   262	    // ============================================================
+   263	    // LISTA DE ADJACÊNCIA EM TEXTO
+   264	    // ============================================================
+   265	
+   266	    public String formatarGrafo() {
+   267	        String texto = "========== LISTA DE ADJACÊNCIA ==========\n";
+   268	        texto += dirigido ? "Tipo: GRAFO DIRIGIDO\n" : "Tipo: GRAFO NÃO DIRIGIDO\n";
+   269	
+   270	        if (vertices.isEmpty()) {
+   271	            return texto + "O grafo não possui vértices.";
+   272	        }
+   273	
+   274	        for (Vertice v : vertices) {
+   275	            texto += v.getId() + " -> ";
+   276	
+   277	            if (v.getAdjacencias().isEmpty()) {
+   278	                texto += "(isolado)\n";
+   279	                continue;
+   280	            }
+   281	
+   282	            for (Aresta a : v.getAdjacencias()) {
+   283	                String ligacao = dirigido ? " -> " : " -- ";
+   284	                texto += "[" + a.getId() + ligacao + a.oposto(v).getId()
+   285	                        + ", peso=" + a.getPesoFormatado() + "] ";
+   286	            }
+   287	            texto += "\n";
    288	        }
-   289	
-   290	        Map<Vertice, List<Aresta>> incidencia = incidenciaSemSentido();
-   291	        Set<Vertice> visitados = new HashSet<>();
-   292	        List<Aresta> arvore = new ArrayList<>();
-   293	        double custo = 0.0;
-   294	        int componentes = 0;
+   289	        return texto.trim();
+   290	    }
+   291	
+   292	    // ============================================================
+   293	    // ALGORITMO DE PRIM: ÁRVORE GERADORA MÍNIMA
+   294	    // ============================================================
    295	
-   296	        // O primeiro vértice é a raiz da árvore. Os demais só viram raiz de
-   297	        // uma nova árvore se o grafo for desconexo e ainda houver vértice
-   298	        // fora de tudo o que já foi alcançado.
-   299	        for (Vertice raiz : vertices) {
-   300	            if (visitados.contains(raiz)) {
-   301	                continue;
-   302	            }
-   303	            componentes++;
-   304	
-   305	            PriorityQueue<Aresta> fila = new PriorityQueue<>(
-   306	                    Comparator.comparingDouble(Aresta::getPeso).thenComparing(Aresta::getId));
-   307	
-   308	            expandir(raiz, visitados, incidencia, fila);
-   309	
-   310	            while (!fila.isEmpty()) {
-   311	                Aresta a = fila.poll();
-   312	
-   313	                Vertice fora = null;
-   314	                if (!visitados.contains(a.getOrigem())) {
-   315	                    fora = a.getOrigem();
-   316	                } else if (!visitados.contains(a.getDestino())) {
-   317	                    fora = a.getDestino();
-   318	                }
+   296	    /**
+   297	     * Algoritmo de Prim sobre o grafo.
+   298	     *
+   299	     * A árvore geradora mínima é propriedade do grafo: o custo total é o
+   300	     * mesmo independente do vértice por onde a construção começa, por isso
+   301	     * o ponto de partida não é parâmetro. A árvore cresce a partir do
+   302	     * primeiro vértice da lista.
+   303	     *
+   304	     * Prim é definido para grafo não dirigido. Em grafo dirigido o
+   305	     * algoritmo é aplicado sobre o grafo subjacente, ignorando o sentido.
+   306	     * Se o grafo for desconexo, o resultado é uma floresta geradora
+   307	     * mínima, com uma árvore por componente.
+   308	     */
+   309	    public ResultadoAGM prim() {
+   310	        if (vertices.isEmpty()) {
+   311	            throw new IllegalStateException("O grafo não possui vértices.");
+   312	        }
+   313	
+   314	        Map<Vertice, List<Aresta>> incidencia = incidenciaSemSentido();
+   315	        Set<Vertice> visitados = new HashSet<>();
+   316	        List<Aresta> arvore = new ArrayList<>();
+   317	        double custo = 0.0;
+   318	        int componentes = 0;
    319	
-   320	                // Aresta com as duas extremidades já na árvore formaria ciclo.
-   321	                if (fora == null) {
-   322	                    continue;
-   323	                }
-   324	
-   325	                arvore.add(a);
-   326	                custo += a.getPeso();
-   327	                expandir(fora, visitados, incidencia, fila);
-   328	            }
-   329	        }
-   330	
-   331	        return new ResultadoAGM(arvore, custo, componentes);
-   332	    }
+   320	        // O primeiro vértice é a raiz da árvore. Os demais só viram raiz de
+   321	        // uma nova árvore se o grafo for desconexo e ainda houver vértice
+   322	        // fora de tudo o que já foi alcançado.
+   323	        for (Vertice raiz : vertices) {
+   324	            if (visitados.contains(raiz)) {
+   325	                continue;
+   326	            }
+   327	            componentes++;
+   328	
+   329	            PriorityQueue<Aresta> fila = new PriorityQueue<>(
+   330	                    Comparator.comparingDouble(Aresta::getPeso).thenComparing(Aresta::getId));
+   331	
+   332	            expandir(raiz, visitados, incidencia, fila);
    333	
-   334	    /** Marca o vértice como pertencente à árvore e enfileira suas arestas candidatas. */
-   335	    private void expandir(Vertice v, Set<Vertice> visitados,
-   336	                          Map<Vertice, List<Aresta>> incidencia,
-   337	                          PriorityQueue<Aresta> fila) {
-   338	        visitados.add(v);
-   339	        for (Aresta a : incidencia.get(v)) {
-   340	            if (!visitados.contains(a.oposto(v))) {
-   341	                fila.add(a);
-   342	            }
-   343	        }
-   344	    }
-   345	
-   346	    // ============================================================
-   347	    // BUSCA EM PROFUNDIDADE GUIADA
-   348	    // ============================================================
-   349	
-   350	    /**
-   351	     * Busca em profundidade com vértice de saída e de chegada.
-   352	     * A busca é interrompida assim que o vértice de chegada é alcançado.
-   353	     * Em grafo dirigido o sentido dos arcos é respeitado.
-   354	     */
-   355	    public ResultadoBusca buscaEmProfundidade(String idOrigem, String idDestino) {
-   356	        Vertice origem = buscarVertice(idOrigem);
-   357	        Vertice destino = buscarVertice(idDestino);
-   358	
-   359	        if (origem == null) {
-   360	            throw new IllegalArgumentException("Vértice de saída não existe: " + idOrigem);
-   361	        }
-   362	        if (destino == null) {
-   363	            throw new IllegalArgumentException("Vértice de chegada não existe: " + idDestino);
-   364	        }
-   365	
-   366	        Set<Vertice> visitados = new HashSet<>();
-   367	        List<Vertice> ordem = new ArrayList<>();
-   368	        List<Aresta> arvore = new ArrayList<>();
-   369	        Map<Vertice, Aresta> chegada = new HashMap<>();
-   370	
-   371	        boolean encontrou = explorar(origem, destino, visitados, ordem, arvore, chegada);
-   372	
-   373	        List<Aresta> caminhoArestas = new ArrayList<>();
-   374	        List<Vertice> caminhoVertices = new ArrayList<>();
-   375	        double custoCaminho = 0.0;
-   376	
-   377	        if (encontrou) {
-   378	            Vertice atual = destino;
-   379	            caminhoVertices.add(atual);
-   380	            while (chegada.containsKey(atual)) {
-   381	                Aresta a = chegada.get(atual);
-   382	                caminhoArestas.add(0, a);
-   383	                custoCaminho += a.getPeso();
-   384	                atual = a.oposto(atual);
-   385	                caminhoVertices.add(0, atual);
-   386	            }
-   387	        }
-   388	
-   389	        return new ResultadoBusca(origem, destino, encontrou, ordem, arvore,
-   390	                caminhoVertices, caminhoArestas, custoCaminho);
-   391	    }
-   392	
-   393	    /**
-   394	     * Percurso recursivo em profundidade sobre a lista de adjacência.
-   395	     * Visita o vértice atual, e para cada aresta ainda não explorada desce
-   396	     * no vizinho não visitado. Retorna verdadeiro assim que alcança o
-   397	     * destino, o que interrompe a busca.
-   398	     *
-   399	     * Em grafo dirigido a lista de adjacência já contém apenas os arcos que
-   400	     * saem do vértice, então o sentido é respeitado sem tratamento extra.
-   401	     */
-   402	    private boolean explorar(Vertice atual, Vertice destino,
-   403	                             Set<Vertice> visitados, List<Vertice> ordem,
-   404	                             List<Aresta> arvore, Map<Vertice, Aresta> chegada) {
-   405	
-   406	        visitados.add(atual);
-   407	        ordem.add(atual);
-   408	
-   409	        if (atual == destino) {
-   410	            return true;
+   334	            while (!fila.isEmpty()) {
+   335	                Aresta a = fila.poll();
+   336	
+   337	                Vertice fora = null;
+   338	                if (!visitados.contains(a.getOrigem())) {
+   339	                    fora = a.getOrigem();
+   340	                } else if (!visitados.contains(a.getDestino())) {
+   341	                    fora = a.getDestino();
+   342	                }
+   343	
+   344	                // Aresta com as duas extremidades já na árvore formaria ciclo.
+   345	                if (fora == null) {
+   346	                    continue;
+   347	                }
+   348	
+   349	                arvore.add(a);
+   350	                custo += a.getPeso();
+   351	                expandir(fora, visitados, incidencia, fila);
+   352	            }
+   353	        }
+   354	
+   355	        return new ResultadoAGM(arvore, custo, componentes);
+   356	    }
+   357	
+   358	    /** Marca o vértice como pertencente à árvore e enfileira suas arestas candidatas. */
+   359	    private void expandir(Vertice v, Set<Vertice> visitados,
+   360	                          Map<Vertice, List<Aresta>> incidencia,
+   361	                          PriorityQueue<Aresta> fila) {
+   362	        visitados.add(v);
+   363	        for (Aresta a : incidencia.get(v)) {
+   364	            if (!visitados.contains(a.oposto(v))) {
+   365	                fila.add(a);
+   366	            }
+   367	        }
+   368	    }
+   369	
+   370	    // ============================================================
+   371	    // BUSCA EM PROFUNDIDADE GUIADA
+   372	    // ============================================================
+   373	
+   374	    /**
+   375	     * Busca em profundidade com vértice de saída e de chegada.
+   376	     * A busca é interrompida assim que o vértice de chegada é alcançado.
+   377	     * Em grafo dirigido o sentido dos arcos é respeitado.
+   378	     */
+   379	    public ResultadoBusca buscaEmProfundidade(String idOrigem, String idDestino) {
+   380	        Vertice origem = buscarVertice(idOrigem);
+   381	        Vertice destino = buscarVertice(idDestino);
+   382	
+   383	        if (origem == null) {
+   384	            throw new IllegalArgumentException("Vértice de saída não existe: " + idOrigem);
+   385	        }
+   386	        if (destino == null) {
+   387	            throw new IllegalArgumentException("Vértice de chegada não existe: " + idDestino);
+   388	        }
+   389	
+   390	        Set<Vertice> visitados = new HashSet<>();
+   391	        List<Vertice> ordem = new ArrayList<>();
+   392	        List<Aresta> arvore = new ArrayList<>();
+   393	        Map<Vertice, Aresta> chegada = new HashMap<>();
+   394	
+   395	        boolean encontrou = explorar(origem, destino, visitados, ordem, arvore, chegada);
+   396	
+   397	        List<Aresta> caminhoArestas = new ArrayList<>();
+   398	        List<Vertice> caminhoVertices = new ArrayList<>();
+   399	        double custoCaminho = 0.0;
+   400	
+   401	        if (encontrou) {
+   402	            Vertice atual = destino;
+   403	            caminhoVertices.add(atual);
+   404	            while (chegada.containsKey(atual)) {
+   405	                Aresta a = chegada.get(atual);
+   406	                caminhoArestas.add(0, a);
+   407	                custoCaminho += a.getPeso();
+   408	                atual = a.oposto(atual);
+   409	                caminhoVertices.add(0, atual);
+   410	            }
    411	        }
    412	
-   413	        for (Aresta a : atual.getAdjacencias()) {
-   414	            Vertice proximo = a.oposto(atual);
-   415	
-   416	            if (visitados.contains(proximo)) {
-   417	                continue;
-   418	            }
-   419	
-   420	            // Aresta da árvore: foi por ela que o vizinho foi descoberto.
-   421	            arvore.add(a);
-   422	            chegada.put(proximo, a);
-   423	
-   424	            if (explorar(proximo, destino, visitados, ordem, arvore, chegada)) {
-   425	                return true;
-   426	            }
-   427	        }
-   428	
-   429	        return false;
-   430	    }
-   431	
-   432	    // ============================================================
-   433	    // ALGORITMO DSATUR: COLORAÇÃO DE VÉRTICES
-   434	    // ============================================================
-   435	
-   436	    /**
-   437	     Algoritmo DSATUR de coloração de vértices.
-   438	
-   439	     Colore os vértices de forma que nenhuma aresta ligue dois vértices da
-   440	     mesma cor, tentando usar o menor número possível de cores. A cada passo:
-   441	
-   442	     1. escolhe o vértice ainda não colorido com maior grau de saturação, que
-   443	        é o número de cores distintas já presentes entre os seus vizinhos;
-   444	     2. desempata pelo maior grau dentro do subgrafo ainda não colorido;
-   445	     3. atribui a menor cor que nenhum vizinho esteja usando.
-   446	
-   447	     DSATUR é heurística: não garante o número cromático mínimo em todo grafo,
-   448	     mas é exato para grafos bipartidos e costuma acertar em grafos pequenos.
-   449	
-   450	     A coloração ignora o sentido dos arcos, porque dois vértices ligados
-   451	     precisam de cores diferentes independentemente da direção. Laços são
-   452	     ignorados, já que um vértice não pode ter cor diferente de si mesmo.
-   453	     */
-   454	    public ResultadoColoracao dsatur() {
-   455	        if (vertices.isEmpty()) {
-   456	            throw new IllegalStateException("O grafo não possui vértices.");
-   457	        }
-   458	
-   459	        Map<Vertice, List<Aresta>> incidencia = incidenciaSemSentido();
-   460	        Map<Vertice, Integer> cores = new LinkedHashMap<>();
-   461	
-   462	        while (cores.size() < vertices.size()) {
-   463	            Vertice escolhido = maisSaturado(incidencia, cores);
-   464	            cores.put(escolhido, menorCorLivre(escolhido, incidencia, cores));
-   465	        }
-   466	
-   467	        int total = 0;
-   468	        for (int cor : cores.values()) {
-   469	            total = Math.max(total, cor + 1);
-   470	        }
-   471	
-   472	        return new ResultadoColoracao(cores, total);
-   473	    }
-   474	
-   475	    /** Vértice não colorido com maior saturação, desempatando pelo maior grau. */
-   476	    private Vertice maisSaturado(Map<Vertice, List<Aresta>> incidencia, Map<Vertice, Integer> cores) {
-   477	        Vertice melhor = null;
-   478	        int melhorSaturacao = -1;
-   479	        int melhorGrau = -1;
-   480	
-   481	        for (Vertice v : vertices) {
-   482	            if (cores.containsKey(v)) {
-   483	                continue;
-   484	            }
+   413	        return new ResultadoBusca(origem, destino, encontrou, ordem, arvore,
+   414	                caminhoVertices, caminhoArestas, custoCaminho);
+   415	    }
+   416	
+   417	    /**
+   418	     * Percurso recursivo em profundidade sobre a lista de adjacência.
+   419	     * Visita o vértice atual, e para cada aresta ainda não explorada desce
+   420	     * no vizinho não visitado. Retorna verdadeiro assim que alcança o
+   421	     * destino, o que interrompe a busca.
+   422	     *
+   423	     * Em grafo dirigido a lista de adjacência já contém apenas os arcos que
+   424	     * saem do vértice, então o sentido é respeitado sem tratamento extra.
+   425	     */
+   426	    private boolean explorar(Vertice atual, Vertice destino,
+   427	                             Set<Vertice> visitados, List<Vertice> ordem,
+   428	                             List<Aresta> arvore, Map<Vertice, Aresta> chegada) {
+   429	
+   430	        visitados.add(atual);
+   431	        ordem.add(atual);
+   432	
+   433	        if (atual == destino) {
+   434	            return true;
+   435	        }
+   436	
+   437	        for (Aresta a : atual.getAdjacencias()) {
+   438	            Vertice proximo = a.oposto(atual);
+   439	
+   440	            if (visitados.contains(proximo)) {
+   441	                continue;
+   442	            }
+   443	
+   444	            // Aresta da árvore: foi por ela que o vizinho foi descoberto.
+   445	            arvore.add(a);
+   446	            chegada.put(proximo, a);
+   447	
+   448	            if (explorar(proximo, destino, visitados, ordem, arvore, chegada)) {
+   449	                return true;
+   450	            }
+   451	        }
+   452	
+   453	        return false;
+   454	    }
+   455	
+   456	    // ============================================================
+   457	    // ALGORITMO DSATUR: COLORAÇÃO DE VÉRTICES
+   458	    // ============================================================
+   459	
+   460	    /**
+   461	     Algoritmo DSATUR de coloração de vértices.
+   462	
+   463	     Colore os vértices de forma que nenhuma aresta ligue dois vértices da
+   464	     mesma cor, tentando usar o menor número possível de cores. A cada passo:
+   465	
+   466	     1. escolhe o vértice ainda não colorido com maior grau de saturação, que
+   467	        é o número de cores distintas já presentes entre os seus vizinhos;
+   468	     2. desempata pelo maior grau dentro do subgrafo ainda não colorido;
+   469	     3. atribui a menor cor que nenhum vizinho esteja usando.
+   470	
+   471	     DSATUR é heurística: não garante o número cromático mínimo em todo grafo,
+   472	     mas é exato para grafos bipartidos e costuma acertar em grafos pequenos.
+   473	
+   474	     A coloração ignora o sentido dos arcos, porque dois vértices ligados
+   475	     precisam de cores diferentes independentemente da direção. Laços são
+   476	     ignorados, já que um vértice não pode ter cor diferente de si mesmo.
+   477	     */
+   478	    public ResultadoColoracao dsatur() {
+   479	        if (vertices.isEmpty()) {
+   480	            throw new IllegalStateException("O grafo não possui vértices.");
+   481	        }
+   482	
+   483	        Map<Vertice, List<Aresta>> incidencia = incidenciaSemSentido();
+   484	        Map<Vertice, Integer> cores = new LinkedHashMap<>();
    485	
-   486	            int saturacao = saturacao(v, incidencia, cores);
-   487	            int grau = grauEntreNaoColoridos(v, incidencia, cores);
-   488	
-   489	            if (saturacao > melhorSaturacao
-   490	                    || (saturacao == melhorSaturacao && grau > melhorGrau)) {
-   491	                melhor = v;
-   492	                melhorSaturacao = saturacao;
-   493	                melhorGrau = grau;
-   494	            }
-   495	        }
-   496	        return melhor;
+   486	        while (cores.size() < vertices.size()) {
+   487	            Vertice escolhido = maisSaturado(incidencia, cores);
+   488	            cores.put(escolhido, menorCorLivre(escolhido, incidencia, cores));
+   489	        }
+   490	
+   491	        int total = 0;
+   492	        for (int cor : cores.values()) {
+   493	            total = Math.max(total, cor + 1);
+   494	        }
+   495	
+   496	        return new ResultadoColoracao(cores, total);
    497	    }
    498	
-   499	    /** Grau de saturação: quantas cores distintas já aparecem entre os vizinhos. */
-   500	    private int saturacao(Vertice v, Map<Vertice, List<Aresta>> incidencia, Map<Vertice, Integer> cores) {
-   501	        List<Integer> distintas = new ArrayList<>();
-   502	
-   503	        for (Aresta a : incidencia.get(v)) {
-   504	            Vertice vizinho = a.oposto(v);
-   505	            if (vizinho == v || !cores.containsKey(vizinho)) {
-   506	                continue;
-   507	            }
-   508	            if (!distintas.contains(cores.get(vizinho))) {
-   509	                distintas.add(cores.get(vizinho));
-   510	            }
-   511	        }
-   512	        return distintas.size();
-   513	    }
-   514	
-   515	    /** Grau do vértice contando apenas os vizinhos ainda sem cor. */
-   516	    private int grauEntreNaoColoridos(Vertice v, Map<Vertice, List<Aresta>> incidencia,
-   517	                                      Map<Vertice, Integer> cores) {
-   518	        int grau = 0;
-   519	        for (Aresta a : incidencia.get(v)) {
-   520	            Vertice vizinho = a.oposto(v);
-   521	            if (vizinho != v && !cores.containsKey(vizinho)) {
-   522	                grau++;
-   523	            }
-   524	        }
-   525	        return grau;
-   526	    }
-   527	
-   528	    /** Menor número de cor que nenhum vizinho já colorido esteja usando. */
-   529	    private int menorCorLivre(Vertice v, Map<Vertice, List<Aresta>> incidencia,
-   530	                              Map<Vertice, Integer> cores) {
-   531	        List<Integer> usadas = new ArrayList<>();
-   532	
-   533	        for (Aresta a : incidencia.get(v)) {
-   534	            Vertice vizinho = a.oposto(v);
-   535	            if (vizinho != v && cores.containsKey(vizinho)) {
-   536	                usadas.add(cores.get(vizinho));
-   537	            }
-   538	        }
-   539	
-   540	        int cor = 0;
-   541	        while (usadas.contains(cor)) {
-   542	            cor++;
-   543	        }
-   544	        return cor;
-   545	    }
-   546	
-   547	    /**
-   548	     Confere se a coloração é própria, isto é, se nenhuma aresta liga dois
-   549	     vértices da mesma cor. Laços são desconsiderados.
-   550	     */
-   551	    public boolean coloracaoValida(Map<Vertice, Integer> cores) {
-   552	        for (Aresta a : arestas) {
-   553	            if (a.isLaco()) {
-   554	                continue;
-   555	            }
-   556	            Integer corOrigem = cores.get(a.getOrigem());
-   557	            Integer corDestino = cores.get(a.getDestino());
-   558	            if (corOrigem == null || corDestino == null || corOrigem.equals(corDestino)) {
-   559	                return false;
-   560	            }
-   561	        }
-   562	        return true;
-   563	    }
-   564	
-   565	    // ============================================================
-   566	    // ALGORITMO A*: CAMINHO MÍNIMO
-   567	    // ============================================================
-   568	
-   569	    /**
-   570	     Algoritmo A* entre dois vértices.
-   571	
-   572	     Cada vértice é avaliado por f(n) = g(n) + h(n), onde g(n) é o custo real
-   573	     já percorrido desde a origem, somando os pesos das arestas, e h(n) é a
-   574	     estimativa do que falta até o destino, calculada pela fórmula de
-   575	     Haversine sobre as coordenadas geográficas.
-   576	
-   577	     Como Haversine mede em linha reta, h(n) nunca superestima o que falta,
-   578	     ou seja, a heurística é admissível, e por isso o A* devolve o caminho de
-   579	     menor custo. Em grafo sem coordenadas h(n) vale zero e o algoritmo se
-   580	     comporta como o de Dijkstra.
-   581	
-   582	     Em grafo dirigido a lista de adjacência contém apenas os arcos que saem
-   583	     do vértice, então o sentido é respeitado.
-   584	     */
-   585	    public ResultadoCaminho aEstrela(String idOrigem, String idDestino) {
-   586	        Vertice origem = buscarVertice(idOrigem);
-   587	        Vertice destino = buscarVertice(idDestino);
+   499	    /** Vértice não colorido com maior saturação, desempatando pelo maior grau. */
+   500	    private Vertice maisSaturado(Map<Vertice, List<Aresta>> incidencia, Map<Vertice, Integer> cores) {
+   501	        Vertice melhor = null;
+   502	        int melhorSaturacao = -1;
+   503	        int melhorGrau = -1;
+   504	
+   505	        for (Vertice v : vertices) {
+   506	            if (cores.containsKey(v)) {
+   507	                continue;
+   508	            }
+   509	
+   510	            int saturacao = saturacao(v, incidencia, cores);
+   511	            int grau = grauEntreNaoColoridos(v, incidencia, cores);
+   512	
+   513	            if (saturacao > melhorSaturacao
+   514	                    || (saturacao == melhorSaturacao && grau > melhorGrau)) {
+   515	                melhor = v;
+   516	                melhorSaturacao = saturacao;
+   517	                melhorGrau = grau;
+   518	            }
+   519	        }
+   520	        return melhor;
+   521	    }
+   522	
+   523	    /** Grau de saturação: quantas cores distintas já aparecem entre os vizinhos. */
+   524	    private int saturacao(Vertice v, Map<Vertice, List<Aresta>> incidencia, Map<Vertice, Integer> cores) {
+   525	        List<Integer> distintas = new ArrayList<>();
+   526	
+   527	        for (Aresta a : incidencia.get(v)) {
+   528	            Vertice vizinho = a.oposto(v);
+   529	            if (vizinho == v || !cores.containsKey(vizinho)) {
+   530	                continue;
+   531	            }
+   532	            if (!distintas.contains(cores.get(vizinho))) {
+   533	                distintas.add(cores.get(vizinho));
+   534	            }
+   535	        }
+   536	        return distintas.size();
+   537	    }
+   538	
+   539	    /** Grau do vértice contando apenas os vizinhos ainda sem cor. */
+   540	    private int grauEntreNaoColoridos(Vertice v, Map<Vertice, List<Aresta>> incidencia,
+   541	                                      Map<Vertice, Integer> cores) {
+   542	        int grau = 0;
+   543	        for (Aresta a : incidencia.get(v)) {
+   544	            Vertice vizinho = a.oposto(v);
+   545	            if (vizinho != v && !cores.containsKey(vizinho)) {
+   546	                grau++;
+   547	            }
+   548	        }
+   549	        return grau;
+   550	    }
+   551	
+   552	    /** Menor número de cor que nenhum vizinho já colorido esteja usando. */
+   553	    private int menorCorLivre(Vertice v, Map<Vertice, List<Aresta>> incidencia,
+   554	                              Map<Vertice, Integer> cores) {
+   555	        List<Integer> usadas = new ArrayList<>();
+   556	
+   557	        for (Aresta a : incidencia.get(v)) {
+   558	            Vertice vizinho = a.oposto(v);
+   559	            if (vizinho != v && cores.containsKey(vizinho)) {
+   560	                usadas.add(cores.get(vizinho));
+   561	            }
+   562	        }
+   563	
+   564	        int cor = 0;
+   565	        while (usadas.contains(cor)) {
+   566	            cor++;
+   567	        }
+   568	        return cor;
+   569	    }
+   570	
+   571	    /**
+   572	     Confere se a coloração é própria, isto é, se nenhuma aresta liga dois
+   573	     vértices da mesma cor. Laços são desconsiderados.
+   574	     */
+   575	    public boolean coloracaoValida(Map<Vertice, Integer> cores) {
+   576	        for (Aresta a : arestas) {
+   577	            if (a.isLaco()) {
+   578	                continue;
+   579	            }
+   580	            Integer corOrigem = cores.get(a.getOrigem());
+   581	            Integer corDestino = cores.get(a.getDestino());
+   582	            if (corOrigem == null || corDestino == null || corOrigem.equals(corDestino)) {
+   583	                return false;
+   584	            }
+   585	        }
+   586	        return true;
+   587	    }
    588	
-   589	        if (origem == null) {
-   590	            throw new IllegalArgumentException("Vértice de origem não existe: " + idOrigem);
-   591	        }
-   592	        if (destino == null) {
-   593	            throw new IllegalArgumentException("Vértice de destino não existe: " + idDestino);
-   594	        }
+   589	    // ============================================================
+   590	    // ALGORITMO A*: CAMINHO MÍNIMO
+   591	    // ============================================================
+   592	
+   593	    /**
+   594	     Algoritmo A* entre dois vértices.
    595	
-   596	        Map<Vertice, Double> custoConhecido = new HashMap<>();
-   597	        Map<Vertice, Aresta> chegada = new HashMap<>();
-   598	
-   599	        // Lista fechada: vértices já resolvidos. Como eles entram aqui na
-   600	        // mesma ordem em que saem da fila, esta lista também é a ordem de
-   601	        // expansão mostrada na tela.
-   602	        List<Vertice> fechados = new ArrayList<>();
-   603	
-   604	        // Lista aberta: a fronteira, ordenada por f(n) = g(n) + h(n).
-   605	        PriorityQueue<NoAberto> abertos = new PriorityQueue<>(
-   606	                Comparator.comparingDouble((NoAberto n) -> n.f).thenComparing(n -> n.vertice.getId()));
-   607	
-   608	        custoConhecido.put(origem, 0.0);
-   609	        abertos.add(new NoAberto(origem, origem.distanciaHaversine(destino)));
-   610	
-   611	        boolean encontrou = false;
+   596	     Cada vértice é avaliado por f(n) = g(n) + h(n), onde g(n) é o custo real
+   597	     já percorrido desde a origem, somando os pesos das arestas, e h(n) é a
+   598	     estimativa do que falta até o destino, calculada pela fórmula de
+   599	     Haversine sobre as coordenadas geográficas.
+   600	
+   601	     Como Haversine mede em linha reta, h(n) nunca superestima o que falta,
+   602	     ou seja, a heurística é admissível, e por isso o A* devolve o caminho de
+   603	     menor custo. Em grafo sem coordenadas h(n) vale zero e o algoritmo se
+   604	     comporta como o de Dijkstra.
+   605	
+   606	     Em grafo dirigido a lista de adjacência contém apenas os arcos que saem
+   607	     do vértice, então o sentido é respeitado.
+   608	     */
+   609	    public ResultadoCaminho aEstrela(String idOrigem, String idDestino) {
+   610	        Vertice origem = buscarVertice(idOrigem);
+   611	        Vertice destino = buscarVertice(idDestino);
    612	
-   613	        while (!abertos.isEmpty()) {
-   614	            Vertice atual = abertos.poll().vertice;
-   615	
-   616	            // O mesmo vértice pode ter sido enfileirado mais de uma vez com
-   617	            // estimativas diferentes; a entrada antiga é descartada.
-   618	            if (fechados.contains(atual)) {
-   619	                continue;
-   620	            }
-   621	            fechados.add(atual);
+   613	        if (origem == null) {
+   614	            throw new IllegalArgumentException("Vértice de origem não existe: " + idOrigem);
+   615	        }
+   616	        if (destino == null) {
+   617	            throw new IllegalArgumentException("Vértice de destino não existe: " + idDestino);
+   618	        }
+   619	
+   620	        Map<Vertice, Double> custoConhecido = new HashMap<>();
+   621	        Map<Vertice, Aresta> chegada = new HashMap<>();
    622	
-   623	            if (atual == destino) {
-   624	                encontrou = true;
-   625	                break;
-   626	            }
+   623	        // Lista fechada: vértices já resolvidos. Como eles entram aqui na
+   624	        // mesma ordem em que saem da fila, esta lista também é a ordem de
+   625	        // expansão mostrada na tela.
+   626	        List<Vertice> fechados = new ArrayList<>();
    627	
-   628	            for (Aresta a : atual.getAdjacencias()) {
-   629	                Vertice vizinho = a.oposto(atual);
-   630	
-   631	                if (fechados.contains(vizinho)) {
-   632	                    continue;
-   633	                }
+   628	        // Lista aberta: a fronteira, ordenada por f(n) = g(n) + h(n).
+   629	        PriorityQueue<NoAberto> abertos = new PriorityQueue<>(
+   630	                Comparator.comparingDouble((NoAberto n) -> n.f).thenComparing(n -> n.vertice.getId()));
+   631	
+   632	        custoConhecido.put(origem, 0.0);
+   633	        abertos.add(new NoAberto(origem, origem.distanciaHaversine(destino)));
    634	
-   635	                double novoCusto = custoConhecido.get(atual) + a.getPeso();
+   635	        boolean encontrou = false;
    636	
-   637	                // Só vale a pena seguir por aqui se for mais barato que o
-   638	                // melhor caminho já conhecido até este vizinho.
-   639	                if (!custoConhecido.containsKey(vizinho) || novoCusto < custoConhecido.get(vizinho)) {
-   640	                    custoConhecido.put(vizinho, novoCusto);
-   641	                    chegada.put(vizinho, a);
-   642	                    abertos.add(new NoAberto(vizinho, novoCusto + vizinho.distanciaHaversine(destino)));
-   643	                }
+   637	        while (!abertos.isEmpty()) {
+   638	            Vertice atual = abertos.poll().vertice;
+   639	
+   640	            // O mesmo vértice pode ter sido enfileirado mais de uma vez com
+   641	            // estimativas diferentes; a entrada antiga é descartada.
+   642	            if (fechados.contains(atual)) {
+   643	                continue;
    644	            }
-   645	        }
+   645	            fechados.add(atual);
    646	
-   647	        List<Vertice> caminhoVertices = new ArrayList<>();
-   648	        List<Aresta> caminhoArestas = new ArrayList<>();
-   649	
-   650	        if (encontrou) {
-   651	            Vertice atual = destino;
-   652	            caminhoVertices.add(atual);
-   653	            while (chegada.containsKey(atual)) {
-   654	                Aresta a = chegada.get(atual);
-   655	                caminhoArestas.add(0, a);
-   656	                atual = a.oposto(atual);
-   657	                caminhoVertices.add(0, atual);
-   658	            }
-   659	        }
+   647	            if (atual == destino) {
+   648	                encontrou = true;
+   649	                break;
+   650	            }
+   651	
+   652	            for (Aresta a : atual.getAdjacencias()) {
+   653	                Vertice vizinho = a.oposto(atual);
+   654	
+   655	                if (fechados.contains(vizinho)) {
+   656	                    continue;
+   657	                }
+   658	
+   659	                double novoCusto = custoConhecido.get(atual) + a.getPeso();
    660	
-   661	        double custoTotal = encontrou ? custoConhecido.get(destino) : 0.0;
-   662	
-   663	        return new ResultadoCaminho(origem, destino, encontrou, caminhoVertices,
-   664	                caminhoArestas, custoTotal, fechados);
-   665	    }
-   666	
-   667	    /**
-   668	     Tabela h(n) de todos os vértices em relação ao destino informado, que é
-   669	     a estimativa em linha reta que o A* usa.
-   670	     */
-   671	    public Map<Vertice, Double> heuristicas(String idDestino) {
-   672	        Vertice destino = buscarVertice(idDestino);
-   673	        if (destino == null) {
-   674	            throw new IllegalArgumentException("Vértice de destino não existe: " + idDestino);
-   675	        }
-   676	
-   677	        Map<Vertice, Double> tabela = new LinkedHashMap<>();
-   678	        for (Vertice v : vertices) {
-   679	            tabela.put(v, v.distanciaHaversine(destino));
-   680	        }
-   681	        return tabela;
-   682	    }
-   683	
-   684	    /** Vértice na fila de abertos do A*, com a sua estimativa f. */
-   685	    private static class NoAberto {
+   661	                // Só vale a pena seguir por aqui se for mais barato que o
+   662	                // melhor caminho já conhecido até este vizinho.
+   663	                if (!custoConhecido.containsKey(vizinho) || novoCusto < custoConhecido.get(vizinho)) {
+   664	                    custoConhecido.put(vizinho, novoCusto);
+   665	                    chegada.put(vizinho, a);
+   666	                    abertos.add(new NoAberto(vizinho, novoCusto + vizinho.distanciaHaversine(destino)));
+   667	                }
+   668	            }
+   669	        }
+   670	
+   671	        List<Vertice> caminhoVertices = new ArrayList<>();
+   672	        List<Aresta> caminhoArestas = new ArrayList<>();
+   673	
+   674	        if (encontrou) {
+   675	            Vertice atual = destino;
+   676	            caminhoVertices.add(atual);
+   677	            while (chegada.containsKey(atual)) {
+   678	                Aresta a = chegada.get(atual);
+   679	                caminhoArestas.add(0, a);
+   680	                atual = a.oposto(atual);
+   681	                caminhoVertices.add(0, atual);
+   682	            }
+   683	        }
+   684	
+   685	        double custoTotal = encontrou ? custoConhecido.get(destino) : 0.0;
    686	
-   687	        private final Vertice vertice;
-   688	        private final double f;
-   689	
-   690	        NoAberto(Vertice vertice, double f) {
-   691	            this.vertice = vertice;
-   692	            this.f = f;
-   693	        }
-   694	    }
-   695	
-   696	    // ============================================================
-   697	    // ALGORITMO DE ROY: COMPONENTES CONEXAS / FORTEMENTE CONEXAS
-   698	    // ============================================================
-   699	
-   700	    /**
-   701	     * Matriz de alcançabilidade (fecho transitivo) pelo algoritmo de Roy,
-   702	     * também conhecido como Roy-Warshall, aplicado sobre a matriz booleana
-   703	     * de adjacência.
-   704	     */
-   705	    public boolean[][] matrizAlcancabilidade() {
-   706	        int n = vertices.size();
-   707	        boolean[][] r = new boolean[n][n];
-   708	
-   709	        // Todo vértice alcança a si mesmo.
-   710	        for (int i = 0; i < n; i++) {
-   711	            r[i][i] = true;
-   712	        }
+   687	        return new ResultadoCaminho(origem, destino, encontrou, caminhoVertices,
+   688	                caminhoArestas, custoTotal, fechados);
+   689	    }
+   690	
+   691	    /**
+   692	     Tabela h(n) de todos os vértices em relação ao destino informado, que é
+   693	     a estimativa em linha reta que o A* usa.
+   694	     */
+   695	    public Map<Vertice, Double> heuristicas(String idDestino) {
+   696	        Vertice destino = buscarVertice(idDestino);
+   697	        if (destino == null) {
+   698	            throw new IllegalArgumentException("Vértice de destino não existe: " + idDestino);
+   699	        }
+   700	
+   701	        Map<Vertice, Double> tabela = new LinkedHashMap<>();
+   702	        for (Vertice v : vertices) {
+   703	            tabela.put(v, v.distanciaHaversine(destino));
+   704	        }
+   705	        return tabela;
+   706	    }
+   707	
+   708	    /** Vértice na fila de abertos do A*, com a sua estimativa f. */
+   709	    private static class NoAberto {
+   710	
+   711	        private final Vertice vertice;
+   712	        private final double f;
    713	
-   714	        // A posição do vértice na lista já é o seu índice na matriz.
-   715	        for (Aresta a : arestas) {
-   716	            int i = vertices.indexOf(a.getOrigem());
-   717	            int j = vertices.indexOf(a.getDestino());
-   718	            r[i][j] = true;
-   719	            if (!dirigido) {
-   720	                r[j][i] = true;
-   721	            }
-   722	        }
+   714	        NoAberto(Vertice vertice, double f) {
+   715	            this.vertice = vertice;
+   716	            this.f = f;
+   717	        }
+   718	    }
+   719	
+   720	    // ============================================================
+   721	    // ALGORITMO DE ROY: COMPONENTES CONEXAS / FORTEMENTE CONEXAS
+   722	    // ============================================================
    723	
-   724	        // Fecho transitivo: se i alcança k e k alcança j, então i alcança j.
-   725	        for (int k = 0; k < n; k++) {
-   726	            for (int i = 0; i < n; i++) {
-   727	                if (!r[i][k]) {
-   728	                    continue;
-   729	                }
-   730	                for (int j = 0; j < n; j++) {
-   731	                    if (r[k][j]) {
-   732	                        r[i][j] = true;
-   733	                    }
-   734	                }
-   735	            }
+   724	    /**
+   725	     * Matriz de alcançabilidade (fecho transitivo) pelo algoritmo de Roy,
+   726	     * também conhecido como Roy-Warshall, aplicado sobre a matriz booleana
+   727	     * de adjacência.
+   728	     */
+   729	    public boolean[][] matrizAlcancabilidade() {
+   730	        int n = vertices.size();
+   731	        boolean[][] r = new boolean[n][n];
+   732	
+   733	        // Todo vértice alcança a si mesmo.
+   734	        for (int i = 0; i < n; i++) {
+   735	            r[i][i] = true;
    736	        }
-   737	        return r;
-   738	    }
-   739	
-   740	    /**
-   741	     * Componentes conexas (grafo não dirigido) ou fortemente conexas
-   742	     * (grafo dirigido): v e w pertencem ao mesmo conjunto quando
-   743	     * v alcança w e w alcança v na matriz de alcançabilidade.
-   744	     */
-   745	    public List<List<Vertice>> royComponentes() {
-   746	        boolean[][] r = matrizAlcancabilidade();
-   747	        int n = vertices.size();
-   748	        boolean[] agrupado = new boolean[n];
-   749	        List<List<Vertice>> componentes = new ArrayList<>();
-   750	
-   751	        for (int i = 0; i < n; i++) {
-   752	            if (agrupado[i]) {
-   753	                continue;
-   754	            }
-   755	            List<Vertice> componente = new ArrayList<>();
-   756	            for (int j = 0; j < n; j++) {
-   757	                if (!agrupado[j] && r[i][j] && r[j][i]) {
-   758	                    agrupado[j] = true;
-   759	                    componente.add(vertices.get(j));
-   760	                }
-   761	            }
-   762	            componentes.add(componente);
-   763	        }
-   764	        return componentes;
-   765	    }
-   766	
-   767	    // ============================================================
-   768	    // RESULTADOS DOS ALGORITMOS
-   769	    // ============================================================
-   770	
-   771	    /** Resultado do algoritmo de Prim. */
-   772	    public static class ResultadoAGM {
-   773	
-   774	        private final List<Aresta> arestas;
-   775	        private final double custo;
-   776	        private final int componentes;
-   777	
-   778	        public ResultadoAGM(List<Aresta> arestas, double custo, int componentes) {
-   779	            this.arestas = arestas;
-   780	            this.custo = custo;
-   781	            this.componentes = componentes;
-   782	        }
-   783	
-   784	        public List<Aresta> getArestas() {
-   785	            return arestas;
-   786	        }
-   787	
-   788	        public double getCusto() {
-   789	            return custo;
-   790	        }
-   791	
-   792	        public int getComponentes() {
-   793	            return componentes;
-   794	        }
-   795	
-   796	        /** Verdadeiro quando o grafo é desconexo e o resultado é uma floresta. */
-   797	        public boolean isFloresta() {
-   798	            return componentes > 1;
-   799	        }
-   800	    }
+   737	
+   738	        // A posição do vértice na lista já é o seu índice na matriz.
+   739	        for (Aresta a : arestas) {
+   740	            int i = vertices.indexOf(a.getOrigem());
+   741	            int j = vertices.indexOf(a.getDestino());
+   742	            r[i][j] = true;
+   743	            if (!dirigido) {
+   744	                r[j][i] = true;
+   745	            }
+   746	        }
+   747	
+   748	        // Fecho transitivo: se i alcança k e k alcança j, então i alcança j.
+   749	        for (int k = 0; k < n; k++) {
+   750	            for (int i = 0; i < n; i++) {
+   751	                if (!r[i][k]) {
+   752	                    continue;
+   753	                }
+   754	                for (int j = 0; j < n; j++) {
+   755	                    if (r[k][j]) {
+   756	                        r[i][j] = true;
+   757	                    }
+   758	                }
+   759	            }
+   760	        }
+   761	        return r;
+   762	    }
+   763	
+   764	    /**
+   765	     * Componentes conexas (grafo não dirigido) ou fortemente conexas
+   766	     * (grafo dirigido): v e w pertencem ao mesmo conjunto quando
+   767	     * v alcança w e w alcança v na matriz de alcançabilidade.
+   768	     */
+   769	    public List<List<Vertice>> royComponentes() {
+   770	        boolean[][] r = matrizAlcancabilidade();
+   771	        int n = vertices.size();
+   772	        boolean[] agrupado = new boolean[n];
+   773	        List<List<Vertice>> componentes = new ArrayList<>();
+   774	
+   775	        for (int i = 0; i < n; i++) {
+   776	            if (agrupado[i]) {
+   777	                continue;
+   778	            }
+   779	            List<Vertice> componente = new ArrayList<>();
+   780	            for (int j = 0; j < n; j++) {
+   781	                if (!agrupado[j] && r[i][j] && r[j][i]) {
+   782	                    agrupado[j] = true;
+   783	                    componente.add(vertices.get(j));
+   784	                }
+   785	            }
+   786	            componentes.add(componente);
+   787	        }
+   788	        return componentes;
+   789	    }
+   790	
+   791	    // ============================================================
+   792	    // RESULTADOS DOS ALGORITMOS
+   793	    // ============================================================
+   794	
+   795	    /** Resultado do algoritmo de Prim. */
+   796	    public static class ResultadoAGM {
+   797	
+   798	        private final List<Aresta> arestas;
+   799	        private final double custo;
+   800	        private final int componentes;
    801	
-   802	    /** Resultado da busca em profundidade guiada. */
-   803	    public static class ResultadoBusca {
-   804	
-   805	        private final Vertice origem;
-   806	        private final Vertice destino;
-   807	        private final boolean encontrou;
-   808	        private final List<Vertice> ordemVisita;
-   809	        private final List<Aresta> arestasArvore;
-   810	        private final List<Vertice> caminhoVertices;
-   811	        private final List<Aresta> caminhoArestas;
-   812	        private final double custoCaminho;
-   813	
-   814	        public ResultadoBusca(Vertice origem, Vertice destino, boolean encontrou,
-   815	                              List<Vertice> ordemVisita, List<Aresta> arestasArvore,
-   816	                              List<Vertice> caminhoVertices, List<Aresta> caminhoArestas,
-   817	                              double custoCaminho) {
-   818	            this.origem = origem;
-   819	            this.destino = destino;
-   820	            this.encontrou = encontrou;
-   821	            this.ordemVisita = ordemVisita;
-   822	            this.arestasArvore = arestasArvore;
-   823	            this.caminhoVertices = caminhoVertices;
-   824	            this.caminhoArestas = caminhoArestas;
-   825	            this.custoCaminho = custoCaminho;
-   826	        }
-   827	
-   828	        public Vertice getOrigem() {
-   829	            return origem;
-   830	        }
-   831	
-   832	        public Vertice getDestino() {
-   833	            return destino;
-   834	        }
-   835	
-   836	        public boolean isEncontrou() {
-   837	            return encontrou;
-   838	        }
-   839	
-   840	        public List<Vertice> getOrdemVisita() {
-   841	            return ordemVisita;
-   842	        }
-   843	
-   844	        public List<Aresta> getArestasArvore() {
-   845	            return arestasArvore;
-   846	        }
-   847	
-   848	        public List<Vertice> getCaminhoVertices() {
-   849	            return caminhoVertices;
+   802	        public ResultadoAGM(List<Aresta> arestas, double custo, int componentes) {
+   803	            this.arestas = arestas;
+   804	            this.custo = custo;
+   805	            this.componentes = componentes;
+   806	        }
+   807	
+   808	        public List<Aresta> getArestas() {
+   809	            return arestas;
+   810	        }
+   811	
+   812	        public double getCusto() {
+   813	            return custo;
+   814	        }
+   815	
+   816	        public int getComponentes() {
+   817	            return componentes;
+   818	        }
+   819	
+   820	        /** Verdadeiro quando o grafo é desconexo e o resultado é uma floresta. */
+   821	        public boolean isFloresta() {
+   822	            return componentes > 1;
+   823	        }
+   824	    }
+   825	
+   826	    /** Resultado da busca em profundidade guiada. */
+   827	    public static class ResultadoBusca {
+   828	
+   829	        private final Vertice origem;
+   830	        private final Vertice destino;
+   831	        private final boolean encontrou;
+   832	        private final List<Vertice> ordemVisita;
+   833	        private final List<Aresta> arestasArvore;
+   834	        private final List<Vertice> caminhoVertices;
+   835	        private final List<Aresta> caminhoArestas;
+   836	        private final double custoCaminho;
+   837	
+   838	        public ResultadoBusca(Vertice origem, Vertice destino, boolean encontrou,
+   839	                              List<Vertice> ordemVisita, List<Aresta> arestasArvore,
+   840	                              List<Vertice> caminhoVertices, List<Aresta> caminhoArestas,
+   841	                              double custoCaminho) {
+   842	            this.origem = origem;
+   843	            this.destino = destino;
+   844	            this.encontrou = encontrou;
+   845	            this.ordemVisita = ordemVisita;
+   846	            this.arestasArvore = arestasArvore;
+   847	            this.caminhoVertices = caminhoVertices;
+   848	            this.caminhoArestas = caminhoArestas;
+   849	            this.custoCaminho = custoCaminho;
    850	        }
    851	
-   852	        public List<Aresta> getCaminhoArestas() {
-   853	            return caminhoArestas;
+   852	        public Vertice getOrigem() {
+   853	            return origem;
    854	        }
    855	
-   856	        public double getCustoCaminho() {
-   857	            return custoCaminho;
+   856	        public Vertice getDestino() {
+   857	            return destino;
    858	        }
-   859	    }
-   860	
-   861	    /** Resultado do algoritmo DSATUR. */
-   862	    public static class ResultadoColoracao {
+   859	
+   860	        public boolean isEncontrou() {
+   861	            return encontrou;
+   862	        }
    863	
-   864	        private final Map<Vertice, Integer> cores;
-   865	        private final int totalCores;
-   866	
-   867	        public ResultadoColoracao(Map<Vertice, Integer> cores, int totalCores) {
-   868	            this.cores = cores;
-   869	            this.totalCores = totalCores;
+   864	        public List<Vertice> getOrdemVisita() {
+   865	            return ordemVisita;
+   866	        }
+   867	
+   868	        public List<Aresta> getArestasArvore() {
+   869	            return arestasArvore;
    870	        }
    871	
-   872	        /** Número da cor de cada vértice, começando em zero. */
-   873	        public Map<Vertice, Integer> getCores() {
-   874	            return cores;
-   875	        }
-   876	
-   877	        public int getTotalCores() {
-   878	            return totalCores;
-   879	        }
-   880	    }
-   881	
-   882	    /** Resultado do algoritmo A*. */
-   883	    public static class ResultadoCaminho {
+   872	        public List<Vertice> getCaminhoVertices() {
+   873	            return caminhoVertices;
+   874	        }
+   875	
+   876	        public List<Aresta> getCaminhoArestas() {
+   877	            return caminhoArestas;
+   878	        }
+   879	
+   880	        public double getCustoCaminho() {
+   881	            return custoCaminho;
+   882	        }
+   883	    }
    884	
-   885	        private final Vertice origem;
-   886	        private final Vertice destino;
-   887	        private final boolean encontrou;
-   888	        private final List<Vertice> caminhoVertices;
-   889	        private final List<Aresta> caminhoArestas;
-   890	        private final double custoTotal;
-   891	        private final List<Vertice> ordemExpansao;
-   892	
-   893	        public ResultadoCaminho(Vertice origem, Vertice destino, boolean encontrou,
-   894	                                List<Vertice> caminhoVertices, List<Aresta> caminhoArestas,
-   895	                                double custoTotal, List<Vertice> ordemExpansao) {
-   896	            this.origem = origem;
-   897	            this.destino = destino;
-   898	            this.encontrou = encontrou;
-   899	            this.caminhoVertices = caminhoVertices;
-   900	            this.caminhoArestas = caminhoArestas;
-   901	            this.custoTotal = custoTotal;
-   902	            this.ordemExpansao = ordemExpansao;
+   885	    /** Resultado do algoritmo DSATUR. */
+   886	    public static class ResultadoColoracao {
+   887	
+   888	        private final Map<Vertice, Integer> cores;
+   889	        private final int totalCores;
+   890	
+   891	        public ResultadoColoracao(Map<Vertice, Integer> cores, int totalCores) {
+   892	            this.cores = cores;
+   893	            this.totalCores = totalCores;
+   894	        }
+   895	
+   896	        /** Número da cor de cada vértice, começando em zero. */
+   897	        public Map<Vertice, Integer> getCores() {
+   898	            return cores;
+   899	        }
+   900	
+   901	        public int getTotalCores() {
+   902	            return totalCores;
    903	        }
-   904	
-   905	        public Vertice getOrigem() {
-   906	            return origem;
-   907	        }
+   904	    }
+   905	
+   906	    /** Resultado do algoritmo A*. */
+   907	    public static class ResultadoCaminho {
    908	
-   909	        public Vertice getDestino() {
-   910	            return destino;
-   911	        }
-   912	
-   913	        public boolean isEncontrou() {
-   914	            return encontrou;
-   915	        }
+   909	        private final Vertice origem;
+   910	        private final Vertice destino;
+   911	        private final boolean encontrou;
+   912	        private final List<Vertice> caminhoVertices;
+   913	        private final List<Aresta> caminhoArestas;
+   914	        private final double custoTotal;
+   915	        private final List<Vertice> ordemExpansao;
    916	
-   917	        public List<Vertice> getCaminhoVertices() {
-   918	            return caminhoVertices;
-   919	        }
-   920	
-   921	        public List<Aresta> getCaminhoArestas() {
-   922	            return caminhoArestas;
-   923	        }
-   924	
-   925	        public double getCustoTotal() {
-   926	            return custoTotal;
+   917	        public ResultadoCaminho(Vertice origem, Vertice destino, boolean encontrou,
+   918	                                List<Vertice> caminhoVertices, List<Aresta> caminhoArestas,
+   919	                                double custoTotal, List<Vertice> ordemExpansao) {
+   920	            this.origem = origem;
+   921	            this.destino = destino;
+   922	            this.encontrou = encontrou;
+   923	            this.caminhoVertices = caminhoVertices;
+   924	            this.caminhoArestas = caminhoArestas;
+   925	            this.custoTotal = custoTotal;
+   926	            this.ordemExpansao = ordemExpansao;
    927	        }
    928	
-   929	        /** Vértices retirados da fila de abertos, na ordem em que foram expandidos. */
-   930	        public List<Vertice> getOrdemExpansao() {
-   931	            return ordemExpansao;
-   932	        }
-   933	    }
-   934	}
-
+   929	        public Vertice getOrigem() {
+   930	            return origem;
+   931	        }
+   932	
+   933	        public Vertice getDestino() {
+   934	            return destino;
+   935	        }
+   936	
+   937	        public boolean isEncontrou() {
+   938	            return encontrou;
+   939	        }
+   940	
+   941	        public List<Vertice> getCaminhoVertices() {
+   942	            return caminhoVertices;
+   943	        }
+   944	
+   945	        public List<Aresta> getCaminhoArestas() {
+   946	            return caminhoArestas;
+   947	        }
+   948	
+   949	        public double getCustoTotal() {
+   950	            return custoTotal;
+   951	        }
+   952	
+   953	        /** Vértices retirados da fila de abertos, na ordem em que foram expandidos. */
+   954	        public List<Vertice> getOrdemExpansao() {
+   955	            return ordemExpansao;
+   956	        }
+   957	    }
+   958	}
 
 ================================================================
   ArquivoGrafo.java  (141 linhas)
@@ -1286,223 +1937,247 @@ Codigo fonte completo - 19/10/2026
    140	    }
    141	}
 
-
 ================================================================
-  PainelGrafo.java  (208 linhas)
+  PainelGrafo.java  (234 linhas)
 ================================================================
 
      1	import javax.swing.JPanel;
      2	import java.awt.BasicStroke;
      3	import java.awt.Color;
      4	import java.awt.Dimension;
-     5	import java.awt.FontMetrics;
-     6	import java.awt.Graphics;
-     7	import java.awt.Graphics2D;
-     8	import java.awt.Point;
-     9	import java.awt.RenderingHints;
-    10	import java.util.HashMap;
-    11	import java.util.HashSet;
-    12	import java.util.List;
-    13	import java.util.Map;
-    14	import java.util.Set;
-    15	
-    16	/**
-    17	 * Desenho do grafo: vértices em círculo e ligações como retas com o
-    18	 * identificador e o peso. Em grafo dirigido o arco recebe seta.
-    19	 *
-    20	 * O mesmo painel mostra o grafo ativo e o resultado dos algoritmos: basta
-    21	 * limitar as arestas desenhadas e destacar um subconjunto.
-    22	 */
-    23	public class PainelGrafo extends JPanel {
-    24	
-    25	    private static final int RAIO = 20;
-    26	    private static final Color COR_VERTICE = new Color(0xDC, 0xE9, 0xF7);
-    27	    private static final Color COR_BORDA = new Color(0x1F, 0x4E, 0x79);
-    28	    private static final Color COR_DESTAQUE = new Color(0xC0, 0x39, 0x2B);
-    29	
-    30	    /** Cores usadas para separar as componentes no algoritmo de Roy. */
-    31	    public static final Color[] PALETA = {
-    32	            new Color(0xBF, 0xE3, 0xC6), new Color(0xFB, 0xDF, 0xB5),
-    33	            new Color(0xC9, 0xD8, 0xF5), new Color(0xF2, 0xC6, 0xD1),
-    34	            new Color(0xDD, 0xD0, 0xF0), new Color(0xC6, 0xEC, 0xEE)
-    35	    };
-    36	
-    37	    private Grafo grafo;
-    38	    private List<Aresta> arestasVisiveis;
-    39	    private Set<String> destacadas = new HashSet<>();
-    40	    private Map<String, Color> coresVertices = new HashMap<>();
-    41	
-    42	    private final Map<String, Point> posicoes = new HashMap<>();
-    43	
-    44	    public PainelGrafo(Grafo grafo) {
-    45	        this.grafo = grafo;
-    46	        setBackground(Color.WHITE);
-    47	        setPreferredSize(new Dimension(760, 470));
-    48	    }
-    49	
-    50	    /** Troca o grafo desenhado e apaga qualquer realce anterior. */
-    51	    public void mostrar(Grafo grafo) {
-    52	        this.grafo = grafo;
-    53	        limpar();
-    54	    }
-    55	
-    56	    /** Realça um resultado: arestas desenhadas, arestas em vermelho e cores de vértice. */
-    57	    public void realcar(List<Aresta> visiveis, Set<String> destacadas, Map<String, Color> cores) {
-    58	        this.arestasVisiveis = visiveis;
-    59	        this.destacadas = (destacadas == null) ? new HashSet<>() : destacadas;
-    60	        this.coresVertices = (cores == null) ? new HashMap<>() : cores;
-    61	        repaint();
-    62	    }
-    63	
-    64	    public void limpar() {
-    65	        arestasVisiveis = null;
-    66	        destacadas = new HashSet<>();
-    67	        coresVertices = new HashMap<>();
-    68	        repaint();
-    69	    }
-    70	
-    71	    @Override
-    72	    protected void paintComponent(Graphics g) {
-    73	        super.paintComponent(g);
-    74	        Graphics2D g2 = (Graphics2D) g;
-    75	        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-    76	
-    77	        if (grafo.getVertices().isEmpty()) {
-    78	            g2.setColor(Color.GRAY);
-    79	            g2.drawString("Grafo sem vértices.", 20, 30);
-    80	            return;
-    81	        }
-    82	
-    83	        posicionarEmCirculo();
+     5	import java.awt.Font;
+     6	import java.awt.FontMetrics;
+     7	import java.awt.Graphics;
+     8	import java.awt.Graphics2D;
+     9	import java.awt.Point;
+    10	import java.awt.RenderingHints;
+    11	import java.util.HashMap;
+    12	import java.util.HashSet;
+    13	import java.util.List;
+    14	import java.util.Map;
+    15	import java.util.Set;
+    16	
+    17	/**
+    18	 * Desenho do grafo: vértices em círculo e ligações como retas com o
+    19	 * identificador e o peso. Em grafo dirigido o arco recebe seta.
+    20	 *
+    21	 * O mesmo painel mostra o grafo ativo e o resultado dos algoritmos: basta
+    22	 * limitar as arestas desenhadas e destacar um subconjunto.
+    23	 */
+    24	public class PainelGrafo extends JPanel {
+    25	
+    26	    private static final int RAIO = 20;
+    27	    private static final Color COR_VERTICE = new Color(0xDC, 0xE9, 0xF7);
+    28	    private static final Color COR_BORDA = new Color(0x1F, 0x4E, 0x79);
+    29	    private static final Color COR_DESTAQUE = new Color(0xC0, 0x39, 0x2B);
+    30	
+    31	    /** Cores usadas para separar as componentes no algoritmo de Roy. */
+    32	    public static final Color[] PALETA = {
+    33	            new Color(0xBF, 0xE3, 0xC6), new Color(0xFB, 0xDF, 0xB5),
+    34	            new Color(0xC9, 0xD8, 0xF5), new Color(0xF2, 0xC6, 0xD1),
+    35	            new Color(0xDD, 0xD0, 0xF0), new Color(0xC6, 0xEC, 0xEE)
+    36	    };
+    37	
+    38	    private Grafo grafo;
+    39	    private List<Aresta> arestasVisiveis;
+    40	    private Set<String> destacadas = new HashSet<>();
+    41	    private Map<String, Color> coresVertices = new HashMap<>();
+    42	
+    43	    /** Texto opcional escrito sobre o desenho, por exemplo o custo da rota. */
+    44	    private String legenda = "";
+    45	
+    46	    private final Map<String, Point> posicoes = new HashMap<>();
+    47	
+    48	    public PainelGrafo(Grafo grafo) {
+    49	        this.grafo = grafo;
+    50	        setBackground(Color.WHITE);
+    51	        setPreferredSize(new Dimension(760, 470));
+    52	    }
+    53	
+    54	    /** Troca o grafo desenhado e apaga qualquer realce anterior. */
+    55	    public void mostrar(Grafo grafo) {
+    56	        this.grafo = grafo;
+    57	        limpar();
+    58	    }
+    59	
+    60	    /** Realça um resultado: arestas desenhadas, arestas em vermelho e cores de vértice. */
+    61	    public void realcar(List<Aresta> visiveis, Set<String> destacadas, Map<String, Color> cores) {
+    62	        this.arestasVisiveis = visiveis;
+    63	        this.destacadas = (destacadas == null) ? new HashSet<>() : destacadas;
+    64	        this.coresVertices = (cores == null) ? new HashMap<>() : cores;
+    65	        repaint();
+    66	    }
+    67	
+    68	    public void limpar() {
+    69	        arestasVisiveis = null;
+    70	        destacadas = new HashSet<>();
+    71	        coresVertices = new HashMap<>();
+    72	        legenda = "";
+    73	        repaint();
+    74	    }
+    75	
+    76	    /**
+    77	     Define o texto escrito no canto do desenho. É o que permite mostrar o
+    78	     custo de uma rota na própria figura, e não só na área de texto.
+    79	     */
+    80	    public void setLegenda(String texto) {
+    81	        this.legenda = (texto == null) ? "" : texto;
+    82	        repaint();
+    83	    }
     84	
-    85	        List<Aresta> lista = (arestasVisiveis == null) ? grafo.getArestas() : arestasVisiveis;
-    86	        for (Aresta a : lista) {
-    87	            desenharAresta(g2, a);
-    88	        }
-    89	        for (Vertice v : grafo.getVertices()) {
-    90	            desenharVertice(g2, v);
-    91	        }
-    92	    }
-    93	
-    94	    /** Distribui os vértices igualmente em uma circunferência. */
-    95	    private void posicionarEmCirculo() {
-    96	        List<Vertice> lista = grafo.getVertices();
-    97	        int n = lista.size();
-    98	        int cx = getWidth() / 2;
-    99	        int cy = getHeight() / 2;
-   100	        int raio = Math.max(60, Math.min(getWidth(), getHeight()) / 2 - 60);
-   101	
-   102	        posicoes.clear();
-   103	        for (int i = 0; i < n; i++) {
-   104	            double angulo = -Math.PI / 2 + (2 * Math.PI * i) / n;
-   105	            posicoes.put(lista.get(i).getId(),
-   106	                    new Point((int) (cx + raio * Math.cos(angulo)), (int) (cy + raio * Math.sin(angulo))));
-   107	        }
-   108	    }
-   109	
-   110	    private void desenharAresta(Graphics2D g2, Aresta a) {
-   111	        Point p1 = posicoes.get(a.getOrigem().getId());
-   112	        Point p2 = posicoes.get(a.getDestino().getId());
-   113	
-   114	        boolean destaque = destacadas.contains(a.getId());
-   115	        g2.setColor(destaque ? COR_DESTAQUE : Color.DARK_GRAY);
-   116	        g2.setStroke(new BasicStroke(destaque ? 3f : 1.5f));
-   117	
-   118	        String texto = a.getId() + " (" + a.getPesoFormatado() + ")";
+    85	    /** Escreve a legenda no canto superior esquerdo, por cima do desenho. */
+    86	    private void desenharLegenda(Graphics2D g2) {
+    87	        if (legenda.isEmpty()) {
+    88	            return;
+    89	        }
+    90	        g2.setColor(COR_DESTAQUE);
+    91	        g2.setFont(g2.getFont().deriveFont(Font.BOLD, 14f));
+    92	        g2.drawString(legenda, 12, 22);
+    93	    }
+    94	
+    95	    @Override
+    96	    protected void paintComponent(Graphics g) {
+    97	        super.paintComponent(g);
+    98	        Graphics2D g2 = (Graphics2D) g;
+    99	        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+   100	
+   101	        if (grafo.getVertices().isEmpty()) {
+   102	            g2.setColor(Color.GRAY);
+   103	            g2.drawString("Grafo sem vértices.", 20, 30);
+   104	            return;
+   105	        }
+   106	
+   107	        posicionarEmCirculo();
+   108	
+   109	        List<Aresta> lista = (arestasVisiveis == null) ? grafo.getArestas() : arestasVisiveis;
+   110	        for (Aresta a : lista) {
+   111	            desenharAresta(g2, a);
+   112	        }
+   113	        for (Vertice v : grafo.getVertices()) {
+   114	            desenharVertice(g2, v);
+   115	        }
+   116	
+   117	        desenharLegenda(g2);
+   118	    }
    119	
-   120	        if (a.isLaco()) {
-   121	            g2.drawOval(p1.x - 18, p1.y - RAIO - 26, 36, 30);
-   122	            escrever(g2, texto, p1.x, p1.y - RAIO - 32);
-   123	            return;
-   124	        }
-   125	
-   126	        double dx = p2.x - p1.x;
-   127	        double dy = p2.y - p1.y;
-   128	        double dist = Math.hypot(dx, dy);
-   129	        double ux = dx / dist;
-   130	        double uy = dy / dist;
-   131	
-   132	        // Em grafo dirigido a reta é deslocada para a lateral. Como a
-   133	        // perpendicular acompanha o sentido origem -> destino, o arco de ida e
-   134	        // o de volta entre o mesmo par caem em lados opostos automaticamente.
-   135	        int desvio = grafo.isDirigido() ? 16 : 0;
-   136	        int deslocX = (int) (-uy * desvio);
-   137	        int deslocY = (int) (ux * desvio);
-   138	
-   139	        // A reta começa e termina na borda dos círculos, não no centro.
-   140	        int x1 = (int) (p1.x + ux * RAIO) + deslocX;
-   141	        int y1 = (int) (p1.y + uy * RAIO) + deslocY;
-   142	        int x2 = (int) (p2.x - ux * RAIO) + deslocX;
-   143	        int y2 = (int) (p2.y - uy * RAIO) + deslocY;
-   144	
-   145	        g2.drawLine(x1, y1, x2, y2);
-   146	
-   147	        if (grafo.isDirigido()) {
-   148	            desenharSeta(g2, x2, y2, ux, uy);
-   149	        }
-   150	
-   151	        escrever(g2, texto, (x1 + x2) / 2, (y1 + y2) / 2);
-   152	    }
-   153	
-   154	    private void desenharSeta(Graphics2D g2, int x, int y, double ux, double uy) {
-   155	        double angulo = Math.atan2(uy, ux);
-   156	        double tamanho = 12;
-   157	        double abertura = Math.toRadians(22);
-   158	
-   159	        int[] xs = {x, (int) (x - tamanho * Math.cos(angulo - abertura)),
-   160	                (int) (x - tamanho * Math.cos(angulo + abertura))};
-   161	        int[] ys = {y, (int) (y - tamanho * Math.sin(angulo - abertura)),
-   162	                (int) (y - tamanho * Math.sin(angulo + abertura))};
-   163	
-   164	        g2.fillPolygon(xs, ys, 3);
-   165	    }
-   166	
-   167	    /** Escreve o rótulo centralizado, com fundo branco para não sumir sobre a linha. */
-   168	    private void escrever(Graphics2D g2, String texto, int x, int y) {
-   169	        FontMetrics fm = g2.getFontMetrics();
-   170	        int largura = fm.stringWidth(texto);
-   171	        Color cor = g2.getColor();
+   120	    /** Distribui os vértices igualmente em uma circunferência. */
+   121	    private void posicionarEmCirculo() {
+   122	        List<Vertice> lista = grafo.getVertices();
+   123	        int n = lista.size();
+   124	        int cx = getWidth() / 2;
+   125	        int cy = getHeight() / 2;
+   126	        int raio = Math.max(60, Math.min(getWidth(), getHeight()) / 2 - 60);
+   127	
+   128	        posicoes.clear();
+   129	        for (int i = 0; i < n; i++) {
+   130	            double angulo = -Math.PI / 2 + (2 * Math.PI * i) / n;
+   131	            posicoes.put(lista.get(i).getId(),
+   132	                    new Point((int) (cx + raio * Math.cos(angulo)), (int) (cy + raio * Math.sin(angulo))));
+   133	        }
+   134	    }
+   135	
+   136	    private void desenharAresta(Graphics2D g2, Aresta a) {
+   137	        Point p1 = posicoes.get(a.getOrigem().getId());
+   138	        Point p2 = posicoes.get(a.getDestino().getId());
+   139	
+   140	        boolean destaque = destacadas.contains(a.getId());
+   141	        g2.setColor(destaque ? COR_DESTAQUE : Color.DARK_GRAY);
+   142	        g2.setStroke(new BasicStroke(destaque ? 3f : 1.5f));
+   143	
+   144	        String texto = a.getId() + " (" + a.getPesoFormatado() + ")";
+   145	
+   146	        if (a.isLaco()) {
+   147	            g2.drawOval(p1.x - 18, p1.y - RAIO - 26, 36, 30);
+   148	            escrever(g2, texto, p1.x, p1.y - RAIO - 32);
+   149	            return;
+   150	        }
+   151	
+   152	        double dx = p2.x - p1.x;
+   153	        double dy = p2.y - p1.y;
+   154	        double dist = Math.hypot(dx, dy);
+   155	        double ux = dx / dist;
+   156	        double uy = dy / dist;
+   157	
+   158	        // Em grafo dirigido a reta é deslocada para a lateral. Como a
+   159	        // perpendicular acompanha o sentido origem -> destino, o arco de ida e
+   160	        // o de volta entre o mesmo par caem em lados opostos automaticamente.
+   161	        int desvio = grafo.isDirigido() ? 16 : 0;
+   162	        int deslocX = (int) (-uy * desvio);
+   163	        int deslocY = (int) (ux * desvio);
+   164	
+   165	        // A reta começa e termina na borda dos círculos, não no centro.
+   166	        int x1 = (int) (p1.x + ux * RAIO) + deslocX;
+   167	        int y1 = (int) (p1.y + uy * RAIO) + deslocY;
+   168	        int x2 = (int) (p2.x - ux * RAIO) + deslocX;
+   169	        int y2 = (int) (p2.y - uy * RAIO) + deslocY;
+   170	
+   171	        g2.drawLine(x1, y1, x2, y2);
    172	
-   173	        g2.setColor(Color.WHITE);
-   174	        g2.fillRect(x - largura / 2 - 2, y - fm.getAscent(), largura + 4, fm.getHeight());
-   175	        g2.setColor(cor);
-   176	        g2.drawString(texto, x - largura / 2, y);
-   177	    }
-   178	
-   179	    private void desenharVertice(Graphics2D g2, Vertice v) {
-   180	        Point p = posicoes.get(v.getId());
-   181	
-   182	        g2.setColor(coresVertices.getOrDefault(v.getId(), COR_VERTICE));
-   183	        g2.fillOval(p.x - RAIO, p.y - RAIO, RAIO * 2, RAIO * 2);
+   173	        if (grafo.isDirigido()) {
+   174	            desenharSeta(g2, x2, y2, ux, uy);
+   175	        }
+   176	
+   177	        escrever(g2, texto, (x1 + x2) / 2, (y1 + y2) / 2);
+   178	    }
+   179	
+   180	    private void desenharSeta(Graphics2D g2, int x, int y, double ux, double uy) {
+   181	        double angulo = Math.atan2(uy, ux);
+   182	        double tamanho = 12;
+   183	        double abertura = Math.toRadians(22);
    184	
-   185	        g2.setColor(COR_BORDA);
-   186	        g2.setStroke(new BasicStroke(2f));
-   187	        g2.drawOval(p.x - RAIO, p.y - RAIO, RAIO * 2, RAIO * 2);
-   188	
-   189	        // O identificador fica sempre abaixo do círculo, independente do
-   190	        // tamanho, para o desenho ficar uniforme e para nome longo, como de
-   191	        // cidade, não vazar por cima das arestas.
-   192	        FontMetrics fm = g2.getFontMetrics();
-   193	        escrever(g2, v.getId(), p.x, p.y + RAIO + fm.getAscent() + 2);
-   194	    }
-   195	
-   196	    /**
-   197	     Cor da classe de cor usada pela coloração. Acima do tamanho da paleta as
-   198	     cores são geradas pelo matiz, espaçadas pela razão áurea, o que mantém
-   199	     tons bem diferentes entre si por mais classes que apareçam.
-   200	     */
-   201	    public static Color corDaClasse(int indice) {
-   202	        if (indice < PALETA.length) {
-   203	            return PALETA[indice];
-   204	        }
-   205	        float matiz = (indice * 0.6180339f) % 1.0f;
-   206	        return Color.getHSBColor(matiz, 0.35f, 0.95f);
-   207	    }
-   208	}
-
+   185	        int[] xs = {x, (int) (x - tamanho * Math.cos(angulo - abertura)),
+   186	                (int) (x - tamanho * Math.cos(angulo + abertura))};
+   187	        int[] ys = {y, (int) (y - tamanho * Math.sin(angulo - abertura)),
+   188	                (int) (y - tamanho * Math.sin(angulo + abertura))};
+   189	
+   190	        g2.fillPolygon(xs, ys, 3);
+   191	    }
+   192	
+   193	    /** Escreve o rótulo centralizado, com fundo branco para não sumir sobre a linha. */
+   194	    private void escrever(Graphics2D g2, String texto, int x, int y) {
+   195	        FontMetrics fm = g2.getFontMetrics();
+   196	        int largura = fm.stringWidth(texto);
+   197	        Color cor = g2.getColor();
+   198	
+   199	        g2.setColor(Color.WHITE);
+   200	        g2.fillRect(x - largura / 2 - 2, y - fm.getAscent(), largura + 4, fm.getHeight());
+   201	        g2.setColor(cor);
+   202	        g2.drawString(texto, x - largura / 2, y);
+   203	    }
+   204	
+   205	    private void desenharVertice(Graphics2D g2, Vertice v) {
+   206	        Point p = posicoes.get(v.getId());
+   207	
+   208	        g2.setColor(coresVertices.getOrDefault(v.getId(), COR_VERTICE));
+   209	        g2.fillOval(p.x - RAIO, p.y - RAIO, RAIO * 2, RAIO * 2);
+   210	
+   211	        g2.setColor(COR_BORDA);
+   212	        g2.setStroke(new BasicStroke(2f));
+   213	        g2.drawOval(p.x - RAIO, p.y - RAIO, RAIO * 2, RAIO * 2);
+   214	
+   215	        // O identificador fica sempre abaixo do círculo, independente do
+   216	        // tamanho, para o desenho ficar uniforme e para nome longo, como de
+   217	        // cidade, não vazar por cima das arestas.
+   218	        FontMetrics fm = g2.getFontMetrics();
+   219	        escrever(g2, v.getId(), p.x, p.y + RAIO + fm.getAscent() + 2);
+   220	    }
+   221	
+   222	    /**
+   223	     Cor da classe de cor usada pela coloração. Acima do tamanho da paleta as
+   224	     cores são geradas pelo matiz, espaçadas pela razão áurea, o que mantém
+   225	     tons bem diferentes entre si por mais classes que apareçam.
+   226	     */
+   227	    public static Color corDaClasse(int indice) {
+   228	        if (indice < PALETA.length) {
+   229	            return PALETA[indice];
+   230	        }
+   231	        float matiz = (indice * 0.6180339f) % 1.0f;
+   232	        return Color.getHSBColor(matiz, 0.35f, 0.95f);
+   233	    }
+   234	}
 
 ================================================================
-  TelaPrincipal.java  (547 linhas)
+  TelaPrincipal.java  (825 linhas)
 ================================================================
 
      1	import javax.swing.BorderFactory;
@@ -1516,543 +2191,820 @@ Codigo fonte completo - 19/10/2026
      9	import javax.swing.JPanel;
     10	import javax.swing.JScrollPane;
     11	import javax.swing.JTextArea;
-    12	import java.awt.BorderLayout;
-    13	import java.awt.Color;
-    14	import java.awt.Dimension;
-    15	import java.awt.Font;
-    16	import java.awt.event.ActionListener;
-    17	import java.io.File;
-    18	import java.util.HashMap;
-    19	import java.util.HashSet;
-    20	import java.util.List;
-    21	import java.util.Map;
-    22	import java.util.Set;
-    23	
-    24	/**
-    25	 * Janela principal: menu com todas as operações, desenho do grafo ativo
-    26	 * e área de texto com o resultado de cada operação.
-    27	 */
-    28	public class TelaPrincipal extends JFrame {
-    29	
-    30	    private Grafo grafo = new Grafo(false);
-    31	    private final PainelGrafo painel = new PainelGrafo(grafo);
-    32	    private final JTextArea saida = new JTextArea();
-    33	    private final JLabel status = new JLabel();
-    34	
-    35	    public TelaPrincipal() {
-    36	        super("Teoria dos Grafos - Kauan Rocha Dalfovo e Gustavo Odilon");
-    37	        setDefaultCloseOperation(EXIT_ON_CLOSE);
-    38	        setJMenuBar(montarMenu());
-    39	        montarTela();
-    40	        carregarExemplo(false);
-    41	        setSize(1000, 720);
-    42	        setLocationRelativeTo(null);
-    43	    }
-    44	
-    45	    private void montarTela() {
-    46	        saida.setEditable(false);
-    47	        saida.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
-    48	
-    49	        JScrollPane rolagem = new JScrollPane(saida);
-    50	        rolagem.setBorder(BorderFactory.createTitledBorder("Saída das operações"));
-    51	        rolagem.setPreferredSize(new Dimension(980, 210));
-    52	
-    53	        JPanel desenho = new JPanel(new BorderLayout());
-    54	        desenho.setBorder(BorderFactory.createTitledBorder("Grafo ativo"));
-    55	        desenho.add(painel, BorderLayout.CENTER);
-    56	
-    57	        status.setBorder(BorderFactory.createEmptyBorder(5, 8, 5, 8));
+    12	import javax.swing.JTextField;
+    13	import java.awt.BorderLayout;
+    14	import java.awt.Color;
+    15	import java.awt.Dimension;
+    16	import java.awt.Font;
+    17	import java.awt.GridLayout;
+    18	import java.awt.event.ActionListener;
+    19	import java.io.File;
+    20	import java.util.HashMap;
+    21	import java.util.HashSet;
+    22	import java.util.List;
+    23	import java.util.Map;
+    24	import java.util.Set;
+    25	
+    26	/**
+    27	 * Janela principal: menu com todas as operações, desenho do grafo ativo
+    28	 * e área de texto com o resultado de cada operação.
+    29	 */
+    30	public class TelaPrincipal extends JFrame {
+    31	
+    32	    private Grafo grafo = new Grafo(false);
+    33	    private final PainelGrafo painel = new PainelGrafo(grafo);
+    34	    private final JTextArea saida = new JTextArea();
+    35	    private final JLabel status = new JLabel();
+    36	
+    37	    public TelaPrincipal() {
+    38	        super("Teoria dos Grafos - Kauan Rocha Dalfovo e Gustavo Odilon");
+    39	        setDefaultCloseOperation(EXIT_ON_CLOSE);
+    40	        setJMenuBar(montarMenu());
+    41	        montarTela();
+    42	        carregarExemplo(false);
+    43	        setSize(1000, 720);
+    44	        setLocationRelativeTo(null);
+    45	    }
+    46	
+    47	    private void montarTela() {
+    48	        saida.setEditable(false);
+    49	        saida.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
+    50	
+    51	        JScrollPane rolagem = new JScrollPane(saida);
+    52	        rolagem.setBorder(BorderFactory.createTitledBorder("Saída das operações"));
+    53	        rolagem.setPreferredSize(new Dimension(980, 210));
+    54	
+    55	        JPanel desenho = new JPanel(new BorderLayout());
+    56	        desenho.setBorder(BorderFactory.createTitledBorder("Grafo ativo"));
+    57	        desenho.add(painel, BorderLayout.CENTER);
     58	
-    59	        JPanel conteudo = new JPanel(new BorderLayout(8, 8));
-    60	        conteudo.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
-    61	        conteudo.add(desenho, BorderLayout.CENTER);
-    62	        conteudo.add(rolagem, BorderLayout.SOUTH);
-    63	        conteudo.add(status, BorderLayout.NORTH);
-    64	        setContentPane(conteudo);
-    65	    }
-    66	
-    67	    private JMenuBar montarMenu() {
-    68	        JMenuBar barra = new JMenuBar();
-    69	
-    70	        JMenu grafoMenu = new JMenu("Grafo");
-    71	        grafoMenu.add(item("Novo grafo não dirigido", e -> novo(false)));
-    72	        grafoMenu.add(item("Novo grafo dirigido", e -> novo(true)));
-    73	        grafoMenu.add(item("Carregar exemplo não dirigido", e -> carregarExemplo(false)));
-    74	        grafoMenu.add(item("Carregar exemplo dirigido", e -> carregarExemplo(true)));
-    75	        grafoMenu.add(item("Carregar mapa do Paraná", e -> carregarMapaParana()));
-    76	        grafoMenu.addSeparator();
-    77	        grafoMenu.add(item("Carregar grafo de arquivo", e -> carregarDeArquivo()));
-    78	        grafoMenu.add(item("Salvar grafo em arquivo", e -> salvarEmArquivo()));
+    59	        status.setBorder(BorderFactory.createEmptyBorder(5, 8, 5, 8));
+    60	
+    61	        JPanel conteudo = new JPanel(new BorderLayout(8, 8));
+    62	        conteudo.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+    63	        conteudo.add(desenho, BorderLayout.CENTER);
+    64	        conteudo.add(rolagem, BorderLayout.SOUTH);
+    65	        conteudo.add(status, BorderLayout.NORTH);
+    66	        setContentPane(conteudo);
+    67	    }
+    68	
+    69	    private JMenuBar montarMenu() {
+    70	        JMenuBar barra = new JMenuBar();
+    71	
+    72	        JMenu grafoMenu = new JMenu("Grafo");
+    73	        grafoMenu.add(item("Novo grafo não dirigido", e -> novo(false)));
+    74	        grafoMenu.add(item("Novo grafo dirigido", e -> novo(true)));
+    75	        grafoMenu.add(item("Carregar exemplo não dirigido", e -> carregarExemplo(false)));
+    76	        grafoMenu.add(item("Carregar exemplo dirigido", e -> carregarExemplo(true)));
+    77	        grafoMenu.add(item("Carregar mapa do Paraná", e -> carregarMapaParana()));
+    78	        grafoMenu.add(item("Carregar grafo do caixeiro viajante", e -> carregarCaixeiroViajante()));
     79	        grafoMenu.addSeparator();
-    80	        grafoMenu.add(item("Lista de adjacência", e -> imprimir(grafo.formatarGrafo())));
-    81	        grafoMenu.add(item("Sair", e -> dispose()));
-    82	
-    83	        JMenu op = new JMenu("Operações");
-    84	        op.add(item("Inserir vértice isolado", e -> inserirVertice()));
-    85	        op.add(item("Inserir aresta/arco", e -> inserirAresta()));
-    86	        op.add(item("Remover vértice", e -> removerVertice()));
-    87	        op.add(item("Remover aresta/arco", e -> removerAresta()));
-    88	        op.addSeparator();
-    89	        op.add(item("Verificar adjacência", e -> adjacencia()));
-    90	        op.add(item("Peso da aresta/arco", e -> peso()));
-    91	        op.add(item("Extremidades da aresta/arco", e -> extremidades()));
-    92	
-    93	        JMenu alg = new JMenu("Algoritmos");
-    94	        alg.add(item("Prim: árvore geradora mínima", e -> prim()));
-    95	        alg.add(item("Busca em profundidade guiada", e -> busca()));
-    96	        alg.add(item("Roy: componentes conexas", e -> roy()));
-    97	        alg.addSeparator();
-    98	        alg.add(item("DSATUR: coloração do grafo", e -> dsatur()));
-    99	        alg.add(item("A*: caminho mínimo", e -> aEstrela()));
-   100	
-   101	        JMenu exibir = new JMenu("Exibição");
-   102	        exibir.add(item("Limpar destaques", e -> painel.limpar()));
-   103	        exibir.add(item("Limpar saída", e -> saida.setText("")));
+    80	        grafoMenu.add(item("Carregar grafo de arquivo", e -> carregarDeArquivo()));
+    81	        grafoMenu.add(item("Salvar grafo em arquivo", e -> salvarEmArquivo()));
+    82	        grafoMenu.addSeparator();
+    83	        grafoMenu.add(item("Lista de adjacência", e -> imprimir(grafo.formatarGrafo())));
+    84	        grafoMenu.add(item("Sair", e -> dispose()));
+    85	
+    86	        JMenu op = new JMenu("Operações");
+    87	        op.add(item("Inserir vértice isolado", e -> inserirVertice()));
+    88	        op.add(item("Inserir aresta/arco", e -> inserirAresta()));
+    89	        op.add(item("Remover vértice", e -> removerVertice()));
+    90	        op.add(item("Remover aresta/arco", e -> removerAresta()));
+    91	        op.addSeparator();
+    92	        op.add(item("Verificar adjacência", e -> adjacencia()));
+    93	        op.add(item("Peso da aresta/arco", e -> peso()));
+    94	        op.add(item("Extremidades da aresta/arco", e -> extremidades()));
+    95	
+    96	        JMenu alg = new JMenu("Algoritmos");
+    97	        alg.add(item("Prim: árvore geradora mínima", e -> prim()));
+    98	        alg.add(item("Busca em profundidade guiada", e -> busca()));
+    99	        alg.add(item("Roy: componentes conexas", e -> roy()));
+   100	        alg.addSeparator();
+   101	        alg.add(item("DSATUR: coloração do grafo", e -> dsatur()));
+   102	        alg.add(item("A*: caminho mínimo", e -> aEstrela()));
+   103	        alg.add(item("Caixeiro viajante: algoritmo genético", e -> caixeiroViajante()));
    104	
-   105	        barra.add(grafoMenu);
-   106	        barra.add(op);
-   107	        barra.add(alg);
-   108	        barra.add(exibir);
-   109	        return barra;
-   110	    }
-   111	
-   112	    private JMenuItem item(String texto, ActionListener acao) {
-   113	        JMenuItem mi = new JMenuItem(texto);
-   114	        mi.addActionListener(acao);
-   115	        return mi;
-   116	    }
-   117	
-   118	    // ============================================================
-   119	    // GRAFO
-   120	    // ============================================================
+   105	        JMenu exibir = new JMenu("Exibição");
+   106	        exibir.add(item("Limpar destaques", e -> painel.limpar()));
+   107	        exibir.add(item("Limpar saída", e -> saida.setText("")));
+   108	
+   109	        barra.add(grafoMenu);
+   110	        barra.add(op);
+   111	        barra.add(alg);
+   112	        barra.add(exibir);
+   113	        return barra;
+   114	    }
+   115	
+   116	    private JMenuItem item(String texto, ActionListener acao) {
+   117	        JMenuItem mi = new JMenuItem(texto);
+   118	        mi.addActionListener(acao);
+   119	        return mi;
+   120	    }
    121	
-   122	    private void novo(boolean dirigido) {
-   123	        grafo = new Grafo(dirigido);
-   124	        painel.mostrar(grafo);
-   125	        saida.setText("");
-   126	        imprimir("Novo grafo " + (dirigido ? "dirigido" : "não dirigido") + " criado.");
-   127	    }
-   128	
-   129	    private void carregarExemplo(boolean dirigido) {
-   130	        grafo = new Grafo(dirigido);
-   131	        for (String id : new String[]{"A", "B", "C", "D", "E", "F"}) {
-   132	            grafo.inserirVertice(id);
-   133	        }
-   134	        if (dirigido) {
-   135	            grafo.inserirAresta("r1", "A", "B", 3);
-   136	            grafo.inserirAresta("r2", "B", "C", 2);
-   137	            grafo.inserirAresta("r3", "C", "A", 4);
-   138	            grafo.inserirAresta("r4", "C", "D", 7);
-   139	            grafo.inserirAresta("r5", "D", "E", 1);
-   140	            grafo.inserirAresta("r6", "E", "D", 5);
-   141	            grafo.inserirAresta("r7", "E", "F", 6);
-   142	        } else {
-   143	            grafo.inserirAresta("a1", "A", "B", 4);
-   144	            grafo.inserirAresta("a2", "A", "C", 2);
-   145	            grafo.inserirAresta("a3", "B", "C", 1);
-   146	            grafo.inserirAresta("a4", "B", "D", 5);
-   147	            grafo.inserirAresta("a5", "C", "D", 8);
-   148	            grafo.inserirAresta("a6", "C", "E", 10);
-   149	            grafo.inserirAresta("a7", "D", "E", 2);
-   150	            grafo.inserirAresta("a8", "D", "F", 6);
-   151	            grafo.inserirAresta("a9", "E", "F", 3);
-   152	        }
-   153	        painel.mostrar(grafo);
-   154	        saida.setText("");
-   155	        imprimir(grafo.formatarGrafo());
-   156	    }
-   157	
-   158	    /**
-   159	     Mapa rodoviário do Paraná usado para testar o A*. Os pesos das arestas
-   160	     são a distância por estrada, em quilômetros. As coordenadas geográficas
-   161	     ficam nos vértices e alimentam a heurística de Haversine.
-   162	     */
-   163	    private void carregarMapaParana() {
-   164	        grafo = new Grafo(false);
-   165	
-   166	        // Coordenadas geográficas das sedes municipais, conforme o IBGE.
-   167	        grafo.inserirVertice("Curitiba", -25.4133, -49.2679);
-   168	        grafo.inserirVertice("Paranaguá", -25.5189, -48.5091);
-   169	        grafo.inserirVertice("Ponta Grossa", -25.0964, -50.1722);
-   170	        grafo.inserirVertice("São Mateus do Sul", -25.8732, -50.3855);
-   171	        grafo.inserirVertice("Guarapuava", -25.3863, -51.4699);
-   172	        grafo.inserirVertice("Londrina", -23.3355, -51.1506);
-   173	        grafo.inserirVertice("Maringá", -23.4240, -51.9395);
-   174	        grafo.inserirVertice("Umuarama", -23.7595, -53.3118);
-   175	        grafo.inserirVertice("Toledo", -24.7227, -53.7403);
-   176	        grafo.inserirVertice("Cascavel", -24.9530, -53.4796);
-   177	        grafo.inserirVertice("Foz do Iguaçu", -25.5468, -54.5884);
-   178	        grafo.inserirVertice("Francisco Beltrão", -26.0802, -53.0554);
-   179	
-   180	        grafo.inserirAresta("e1", "Umuarama", "Maringá", 190);
-   181	        grafo.inserirAresta("e2", "Umuarama", "Toledo", 126);
-   182	        grafo.inserirAresta("e3", "Maringá", "Londrina", 114);
-   183	        grafo.inserirAresta("e4", "Maringá", "Ponta Grossa", 314);
-   184	        grafo.inserirAresta("e5", "Londrina", "Ponta Grossa", 273);
-   185	        grafo.inserirAresta("e6", "Toledo", "Cascavel", 50);
-   186	        grafo.inserirAresta("e7", "Cascavel", "Foz do Iguaçu", 143);
-   187	        grafo.inserirAresta("e8", "Cascavel", "Francisco Beltrão", 186);
-   188	        grafo.inserirAresta("e9", "Cascavel", "Guarapuava", 250);
-   189	        grafo.inserirAresta("e10", "Guarapuava", "Ponta Grossa", 165);
-   190	        grafo.inserirAresta("e11", "Francisco Beltrão", "São Mateus do Sul", 354);
-   191	        grafo.inserirAresta("e12", "São Mateus do Sul", "Curitiba", 157);
-   192	        grafo.inserirAresta("e13", "Ponta Grossa", "Curitiba", 114);
-   193	        grafo.inserirAresta("e14", "Curitiba", "Paranaguá", 90);
-   194	
-   195	        painel.mostrar(grafo);
-   196	        saida.setText("");
-   197	        imprimir("Mapa do Paraná carregado: 12 cidades e 14 estradas.\n"
-   198	                + "Pesos em quilômetros por estrada. Coordenadas geográficas nos vértices.");
-   199	        imprimir(grafo.formatarGrafo());
-   200	    }
-   201	
-   202	    private void carregarDeArquivo() {
-   203	        JFileChooser seletor = new JFileChooser(new File("."));
-   204	        seletor.setDialogTitle("Carregar grafo de arquivo");
+   122	    // ============================================================
+   123	    // GRAFO
+   124	    // ============================================================
+   125	
+   126	    private void novo(boolean dirigido) {
+   127	        grafo = new Grafo(dirigido);
+   128	        painel.mostrar(grafo);
+   129	        saida.setText("");
+   130	        imprimir("Novo grafo " + (dirigido ? "dirigido" : "não dirigido") + " criado.");
+   131	    }
+   132	
+   133	    private void carregarExemplo(boolean dirigido) {
+   134	        grafo = new Grafo(dirigido);
+   135	        for (String id : new String[]{"A", "B", "C", "D", "E", "F"}) {
+   136	            grafo.inserirVertice(id);
+   137	        }
+   138	        if (dirigido) {
+   139	            grafo.inserirAresta("r1", "A", "B", 3);
+   140	            grafo.inserirAresta("r2", "B", "C", 2);
+   141	            grafo.inserirAresta("r3", "C", "A", 4);
+   142	            grafo.inserirAresta("r4", "C", "D", 7);
+   143	            grafo.inserirAresta("r5", "D", "E", 1);
+   144	            grafo.inserirAresta("r6", "E", "D", 5);
+   145	            grafo.inserirAresta("r7", "E", "F", 6);
+   146	        } else {
+   147	            grafo.inserirAresta("a1", "A", "B", 4);
+   148	            grafo.inserirAresta("a2", "A", "C", 2);
+   149	            grafo.inserirAresta("a3", "B", "C", 1);
+   150	            grafo.inserirAresta("a4", "B", "D", 5);
+   151	            grafo.inserirAresta("a5", "C", "D", 8);
+   152	            grafo.inserirAresta("a6", "C", "E", 10);
+   153	            grafo.inserirAresta("a7", "D", "E", 2);
+   154	            grafo.inserirAresta("a8", "D", "F", 6);
+   155	            grafo.inserirAresta("a9", "E", "F", 3);
+   156	        }
+   157	        painel.mostrar(grafo);
+   158	        saida.setText("");
+   159	        imprimir(grafo.formatarGrafo());
+   160	    }
+   161	
+   162	    /**
+   163	     Mapa rodoviário do Paraná usado para testar o A*. Os pesos das arestas
+   164	     são a distância por estrada, em quilômetros. As coordenadas geográficas
+   165	     ficam nos vértices e alimentam a heurística de Haversine.
+   166	     */
+   167	    private void carregarMapaParana() {
+   168	        grafo = new Grafo(false);
+   169	
+   170	        // Coordenadas geográficas das sedes municipais, conforme o IBGE.
+   171	        grafo.inserirVertice("Curitiba", -25.4133, -49.2679);
+   172	        grafo.inserirVertice("Paranaguá", -25.5189, -48.5091);
+   173	        grafo.inserirVertice("Ponta Grossa", -25.0964, -50.1722);
+   174	        grafo.inserirVertice("São Mateus do Sul", -25.8732, -50.3855);
+   175	        grafo.inserirVertice("Guarapuava", -25.3863, -51.4699);
+   176	        grafo.inserirVertice("Londrina", -23.3355, -51.1506);
+   177	        grafo.inserirVertice("Maringá", -23.4240, -51.9395);
+   178	        grafo.inserirVertice("Umuarama", -23.7595, -53.3118);
+   179	        grafo.inserirVertice("Toledo", -24.7227, -53.7403);
+   180	        grafo.inserirVertice("Cascavel", -24.9530, -53.4796);
+   181	        grafo.inserirVertice("Foz do Iguaçu", -25.5468, -54.5884);
+   182	        grafo.inserirVertice("Francisco Beltrão", -26.0802, -53.0554);
+   183	
+   184	        grafo.inserirAresta("e1", "Umuarama", "Maringá", 190);
+   185	        grafo.inserirAresta("e2", "Umuarama", "Toledo", 126);
+   186	        grafo.inserirAresta("e3", "Maringá", "Londrina", 114);
+   187	        grafo.inserirAresta("e4", "Maringá", "Ponta Grossa", 314);
+   188	        grafo.inserirAresta("e5", "Londrina", "Ponta Grossa", 273);
+   189	        grafo.inserirAresta("e6", "Toledo", "Cascavel", 50);
+   190	        grafo.inserirAresta("e7", "Cascavel", "Foz do Iguaçu", 143);
+   191	        grafo.inserirAresta("e8", "Cascavel", "Francisco Beltrão", 186);
+   192	        grafo.inserirAresta("e9", "Cascavel", "Guarapuava", 250);
+   193	        grafo.inserirAresta("e10", "Guarapuava", "Ponta Grossa", 165);
+   194	        grafo.inserirAresta("e11", "Francisco Beltrão", "São Mateus do Sul", 354);
+   195	        grafo.inserirAresta("e12", "São Mateus do Sul", "Curitiba", 157);
+   196	        grafo.inserirAresta("e13", "Ponta Grossa", "Curitiba", 114);
+   197	        grafo.inserirAresta("e14", "Curitiba", "Paranaguá", 90);
+   198	
+   199	        painel.mostrar(grafo);
+   200	        saida.setText("");
+   201	        imprimir("Mapa do Paraná carregado: 12 cidades e 14 estradas.\n"
+   202	                + "Pesos em quilômetros por estrada. Coordenadas geográficas nos vértices.");
+   203	        imprimir(grafo.formatarGrafo());
+   204	    }
    205	
-   206	        if (seletor.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) {
-   207	            return;
-   208	        }
-   209	
-   210	        File arquivo = seletor.getSelectedFile();
-   211	        try {
-   212	            grafo = ArquivoGrafo.carregar(arquivo);
-   213	            painel.mostrar(grafo);
-   214	            saida.setText("");
-   215	            imprimir("Grafo carregado de " + arquivo.getName() + ".");
-   216	            imprimir(grafo.formatarGrafo());
-   217	        } catch (Exception ex) {
-   218	            JOptionPane.showMessageDialog(this, ex.getMessage(),
-   219	                    "Erro ao carregar o arquivo", JOptionPane.ERROR_MESSAGE);
-   220	        }
-   221	    }
+   206	    /**
+   207	     Grafo do trabalho do caixeiro viajante: 10 cidades e 21 ligações, com o
+   208	     depósito na cidade 1. Os pesos são os custos de deslocamento entre as
+   209	     cidades.
+   210	
+   211	     O grafo é esparso: das 45 ligações possíveis entre 10 cidades, só 21
+   212	     existem. É por isso que quase toda rota sorteada ao acaso é impossível,
+   213	     e é o que torna obrigatório o tratamento de ligação inexistente com
+   214	     custo muito alto dentro do algoritmo genético.
+   215	     */
+   216	    private void carregarCaixeiroViajante() {
+   217	        grafo = new Grafo(false);
+   218	
+   219	        for (String id : new String[]{"1", "2", "3", "4", "8", "9", "10", "12", "13", "14"}) {
+   220	            grafo.inserirVertice(id);
+   221	        }
    222	
-   223	    private void salvarEmArquivo() {
-   224	        if (grafo.getVertices().isEmpty()) {
-   225	            JOptionPane.showMessageDialog(this, "O grafo não possui vértices.",
-   226	                    "Aviso", JOptionPane.WARNING_MESSAGE);
-   227	            return;
-   228	        }
-   229	
-   230	        JFileChooser seletor = new JFileChooser(new File("."));
-   231	        seletor.setDialogTitle("Salvar grafo em arquivo");
-   232	        seletor.setSelectedFile(new File("grafo.txt"));
-   233	
-   234	        if (seletor.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) {
-   235	            return;
-   236	        }
-   237	
-   238	        File arquivo = seletor.getSelectedFile();
-   239	        try {
-   240	            ArquivoGrafo.salvar(grafo, arquivo);
-   241	            imprimir("Grafo gravado em " + arquivo.getName() + ".");
-   242	        } catch (Exception ex) {
-   243	            JOptionPane.showMessageDialog(this, ex.getMessage(),
-   244	                    "Erro ao gravar o arquivo", JOptionPane.ERROR_MESSAGE);
-   245	        }
-   246	    }
-   247	
-   248	    // ============================================================
-   249	    // OPERAÇÕES
-   250	    // ============================================================
-   251	
-   252	    private void inserirVertice() {
-   253	        String id = perguntar("Identificador do novo vértice:");
-   254	        if (id == null) {
-   255	            return;
-   256	        }
-   257	        try {
-   258	            grafo.inserirVertice(id);
-   259	            imprimir("Vértice inserido: " + id);
-   260	        } catch (RuntimeException ex) {
-   261	            erro(ex);
-   262	        }
-   263	    }
-   264	
-   265	    private void inserirAresta() {
-   266	        String id = perguntar("Identificador da aresta/arco:");
-   267	        if (id == null) {
-   268	            return;
-   269	        }
-   270	        String origem = perguntar(grafo.isDirigido() ? "Vértice de origem:" : "Primeiro vértice:");
-   271	        if (origem == null) {
-   272	            return;
-   273	        }
-   274	        String destino = perguntar(grafo.isDirigido() ? "Vértice de destino:" : "Segundo vértice:");
-   275	        if (destino == null) {
-   276	            return;
-   277	        }
-   278	        String texto = perguntar("Peso (custo):");
-   279	        if (texto == null) {
-   280	            return;
-   281	        }
-   282	        try {
-   283	            grafo.inserirAresta(id, origem, destino, Double.parseDouble(texto.replace(',', '.')));
-   284	            imprimir("Ligação inserida: " + grafo.buscarAresta(id));
-   285	        } catch (NumberFormatException ex) {
-   286	            erro(new IllegalArgumentException("Peso inválido: " + texto));
-   287	        } catch (RuntimeException ex) {
-   288	            erro(ex);
-   289	        }
-   290	    }
-   291	
-   292	    private void removerVertice() {
-   293	        String id = perguntar("Vértice a remover:");
-   294	        if (id == null) {
-   295	            return;
+   223	        grafo.inserirAresta("a1", "1", "2", 20);
+   224	        grafo.inserirAresta("a2", "1", "8", 29);
+   225	        grafo.inserirAresta("a3", "1", "12", 29);
+   226	        grafo.inserirAresta("a4", "1", "13", 37);
+   227	        grafo.inserirAresta("a5", "2", "3", 25);
+   228	        grafo.inserirAresta("a6", "2", "8", 28);
+   229	        grafo.inserirAresta("a7", "2", "12", 39);
+   230	        grafo.inserirAresta("a8", "3", "4", 25);
+   231	        grafo.inserirAresta("a9", "3", "8", 30);
+   232	        grafo.inserirAresta("a10", "3", "13", 54);
+   233	        grafo.inserirAresta("a11", "4", "9", 23);
+   234	        grafo.inserirAresta("a12", "4", "10", 33);
+   235	        grafo.inserirAresta("a13", "4", "14", 56);
+   236	        grafo.inserirAresta("a14", "8", "12", 25);
+   237	        grafo.inserirAresta("a15", "8", "13", 22);
+   238	        grafo.inserirAresta("a16", "9", "10", 26);
+   239	        grafo.inserirAresta("a17", "9", "13", 34);
+   240	        grafo.inserirAresta("a18", "9", "14", 32);
+   241	        grafo.inserirAresta("a19", "10", "14", 30);
+   242	        grafo.inserirAresta("a20", "12", "13", 27);
+   243	        grafo.inserirAresta("a21", "13", "14", 24);
+   244	
+   245	        painel.mostrar(grafo);
+   246	        saida.setText("");
+   247	        imprimir("Grafo do caixeiro viajante carregado: 10 cidades e 21 ligações.\n"
+   248	                + "Depósito na cidade 1. Use Algoritmos, Caixeiro viajante,"
+   249	                + " para rodar o algoritmo genético.");
+   250	        imprimir(grafo.formatarGrafo());
+   251	    }
+   252	
+   253	    private void carregarDeArquivo() {
+   254	        JFileChooser seletor = new JFileChooser(new File("."));
+   255	        seletor.setDialogTitle("Carregar grafo de arquivo");
+   256	
+   257	        if (seletor.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) {
+   258	            return;
+   259	        }
+   260	
+   261	        File arquivo = seletor.getSelectedFile();
+   262	        try {
+   263	            grafo = ArquivoGrafo.carregar(arquivo);
+   264	            painel.mostrar(grafo);
+   265	            saida.setText("");
+   266	            imprimir("Grafo carregado de " + arquivo.getName() + ".");
+   267	            imprimir(grafo.formatarGrafo());
+   268	        } catch (Exception ex) {
+   269	            JOptionPane.showMessageDialog(this, ex.getMessage(),
+   270	                    "Erro ao carregar o arquivo", JOptionPane.ERROR_MESSAGE);
+   271	        }
+   272	    }
+   273	
+   274	    private void salvarEmArquivo() {
+   275	        if (grafo.getVertices().isEmpty()) {
+   276	            JOptionPane.showMessageDialog(this, "O grafo não possui vértices.",
+   277	                    "Aviso", JOptionPane.WARNING_MESSAGE);
+   278	            return;
+   279	        }
+   280	
+   281	        JFileChooser seletor = new JFileChooser(new File("."));
+   282	        seletor.setDialogTitle("Salvar grafo em arquivo");
+   283	        seletor.setSelectedFile(new File("grafo.txt"));
+   284	
+   285	        if (seletor.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) {
+   286	            return;
+   287	        }
+   288	
+   289	        File arquivo = seletor.getSelectedFile();
+   290	        try {
+   291	            ArquivoGrafo.salvar(grafo, arquivo);
+   292	            imprimir("Grafo gravado em " + arquivo.getName() + ".");
+   293	        } catch (Exception ex) {
+   294	            JOptionPane.showMessageDialog(this, ex.getMessage(),
+   295	                    "Erro ao gravar o arquivo", JOptionPane.ERROR_MESSAGE);
    296	        }
-   297	        try {
-   298	            grafo.removerVertice(id);
-   299	            imprimir("Vértice removido: " + id + "\n" + grafo.formatarGrafo());
-   300	        } catch (RuntimeException ex) {
-   301	            erro(ex);
-   302	        }
-   303	    }
-   304	
-   305	    private void removerAresta() {
-   306	        String id = perguntar("Aresta/arco a remover:");
-   307	        if (id == null) {
-   308	            return;
-   309	        }
-   310	        try {
-   311	            grafo.removerAresta(id);
-   312	            imprimir("Ligação removida: " + id + "\n" + grafo.formatarGrafo());
-   313	        } catch (RuntimeException ex) {
-   314	            erro(ex);
-   315	        }
-   316	    }
-   317	
-   318	    private void adjacencia() {
-   319	        String v = perguntar("Primeiro vértice (v):");
-   320	        if (v == null) {
-   321	            return;
-   322	        }
-   323	        String w = perguntar("Segundo vértice (w):");
-   324	        if (w == null) {
-   325	            return;
-   326	        }
-   327	        imprimir(v + " e " + w + " são adjacentes? " + (grafo.saoAdjacentes(v, w) ? "SIM" : "NÃO"));
-   328	    }
-   329	
-   330	    private void peso() {
-   331	        String id = perguntar("Identificador da aresta/arco:");
-   332	        if (id == null) {
-   333	            return;
-   334	        }
-   335	        try {
-   336	            imprimir("Peso de " + id + ": " + Aresta.formatarPeso(grafo.retornarValorAresta(id)));
-   337	        } catch (RuntimeException ex) {
-   338	            erro(ex);
-   339	        }
-   340	    }
-   341	
-   342	    private void extremidades() {
-   343	        String id = perguntar("Identificador da aresta/arco:");
-   344	        if (id == null) {
-   345	            return;
-   346	        }
-   347	        try {
-   348	            imprimir(grafo.formatarExtremidades(id));
-   349	        } catch (RuntimeException ex) {
-   350	            erro(ex);
-   351	        }
-   352	    }
-   353	
-   354	    // ============================================================
-   355	    // ALGORITMOS
-   356	    // ============================================================
-   357	
-   358	    private void prim() {
-   359	        try {
-   360	            // Não há vértice a escolher: a árvore geradora mínima é propriedade
-   361	            // do grafo e o custo total não depende de onde a construção começa.
-   362	            Grafo.ResultadoAGM agm = grafo.prim();
-   363	
-   364	            String texto = "===== PRIM: ÁRVORE GERADORA MÍNIMA =====\n";
-   365	            for (Aresta a : agm.getArestas()) {
-   366	                texto += "  " + a.getId() + ": " + a.getOrigem().getId()
-   367	                        + " -- " + a.getDestino().getId()
-   368	                        + "  peso " + a.getPesoFormatado() + "\n";
-   369	            }
-   370	            texto += "Arestas: " + agm.getArestas().size()
-   371	                    + "   CUSTO TOTAL: " + Aresta.formatarPeso(agm.getCusto());
-   372	            if (agm.isFloresta()) {
-   373	                texto += "\nGrafo desconexo: floresta com " + agm.getComponentes() + " árvores.";
-   374	            }
-   375	            imprimir(texto);
-   376	
-   377	            painel.realcar(agm.getArestas(), idsDe(agm.getArestas()), null);
-   378	        } catch (RuntimeException ex) {
-   379	            erro(ex);
-   380	        }
-   381	    }
-   382	
-   383	    private void busca() {
-   384	        String origem = perguntar("Vértice de saída:");
-   385	        if (origem == null) {
-   386	            return;
-   387	        }
-   388	        String destino = perguntar("Vértice de chegada:");
-   389	        if (destino == null) {
-   390	            return;
-   391	        }
-   392	        try {
-   393	            Grafo.ResultadoBusca b = grafo.buscaEmProfundidade(origem, destino);
-   394	
-   395	            String texto = "===== BUSCA EM PROFUNDIDADE GUIADA =====\n";
-   396	            texto += "Saída: " + b.getOrigem().getId()
-   397	                    + "   Chegada: " + b.getDestino().getId() + "\n";
-   398	            texto += "Ordem de visita: " + b.getOrdemVisita() + "\n";
-   399	            texto += "Arestas da árvore:\n";
-   400	            for (Aresta a : b.getArestasArvore()) {
-   401	                texto += "  " + a.getId() + ": " + a.getOrigem().getId()
-   402	                        + (grafo.isDirigido() ? " -> " : " -- ") + a.getDestino().getId()
-   403	                        + "  peso " + a.getPesoFormatado() + "\n";
-   404	            }
-   405	            if (b.isEncontrou()) {
-   406	                texto += "Caminho: " + b.getCaminhoVertices()
-   407	                        + "   custo " + Aresta.formatarPeso(b.getCustoCaminho());
-   408	            } else {
-   409	                texto += b.getDestino().getId() + " não é alcançável a partir de "
-   410	                        + b.getOrigem().getId() + ".";
-   411	            }
-   412	            imprimir(texto);
-   413	
-   414	            Map<String, Color> cores = new HashMap<>();
-   415	            cores.put(b.getOrigem().getId(), new Color(0xA8, 0xE0, 0xB0));
-   416	            cores.put(b.getDestino().getId(), new Color(0xF5, 0xB4, 0xA8));
-   417	            painel.realcar(b.getArestasArvore(), idsDe(b.getCaminhoArestas()), cores);
-   418	        } catch (RuntimeException ex) {
-   419	            erro(ex);
-   420	        }
-   421	    }
-   422	
-   423	    private void dsatur() {
-   424	        try {
-   425	            Grafo.ResultadoColoracao r = grafo.dsatur();
-   426	
-   427	            String texto = "===== DSATUR: COLORAÇÃO DO GRAFO =====\n";
-   428	            texto += "Cores utilizadas: " + r.getTotalCores() + "\n\n";
-   429	
-   430	            for (Vertice v : grafo.getVertices()) {
-   431	                texto += String.format("  %-20s cor %d%n", v.getId(), r.getCores().get(v));
-   432	            }
+   297	    }
+   298	
+   299	    // ============================================================
+   300	    // OPERAÇÕES
+   301	    // ============================================================
+   302	
+   303	    private void inserirVertice() {
+   304	        String id = perguntar("Identificador do novo vértice:");
+   305	        if (id == null) {
+   306	            return;
+   307	        }
+   308	        try {
+   309	            grafo.inserirVertice(id);
+   310	            imprimir("Vértice inserido: " + id);
+   311	        } catch (RuntimeException ex) {
+   312	            erro(ex);
+   313	        }
+   314	    }
+   315	
+   316	    private void inserirAresta() {
+   317	        String id = perguntar("Identificador da aresta/arco:");
+   318	        if (id == null) {
+   319	            return;
+   320	        }
+   321	        String origem = perguntar(grafo.isDirigido() ? "Vértice de origem:" : "Primeiro vértice:");
+   322	        if (origem == null) {
+   323	            return;
+   324	        }
+   325	        String destino = perguntar(grafo.isDirigido() ? "Vértice de destino:" : "Segundo vértice:");
+   326	        if (destino == null) {
+   327	            return;
+   328	        }
+   329	        String texto = perguntar("Peso (custo):");
+   330	        if (texto == null) {
+   331	            return;
+   332	        }
+   333	        try {
+   334	            grafo.inserirAresta(id, origem, destino, Double.parseDouble(texto.replace(',', '.')));
+   335	            imprimir("Ligação inserida: " + grafo.buscarAresta(id));
+   336	        } catch (NumberFormatException ex) {
+   337	            erro(new IllegalArgumentException("Peso inválido: " + texto));
+   338	        } catch (RuntimeException ex) {
+   339	            erro(ex);
+   340	        }
+   341	    }
+   342	
+   343	    private void removerVertice() {
+   344	        String id = perguntar("Vértice a remover:");
+   345	        if (id == null) {
+   346	            return;
+   347	        }
+   348	        try {
+   349	            grafo.removerVertice(id);
+   350	            imprimir("Vértice removido: " + id + "\n" + grafo.formatarGrafo());
+   351	        } catch (RuntimeException ex) {
+   352	            erro(ex);
+   353	        }
+   354	    }
+   355	
+   356	    private void removerAresta() {
+   357	        String id = perguntar("Aresta/arco a remover:");
+   358	        if (id == null) {
+   359	            return;
+   360	        }
+   361	        try {
+   362	            grafo.removerAresta(id);
+   363	            imprimir("Ligação removida: " + id + "\n" + grafo.formatarGrafo());
+   364	        } catch (RuntimeException ex) {
+   365	            erro(ex);
+   366	        }
+   367	    }
+   368	
+   369	    private void adjacencia() {
+   370	        String v = perguntar("Primeiro vértice (v):");
+   371	        if (v == null) {
+   372	            return;
+   373	        }
+   374	        String w = perguntar("Segundo vértice (w):");
+   375	        if (w == null) {
+   376	            return;
+   377	        }
+   378	        imprimir(v + " e " + w + " são adjacentes? " + (grafo.saoAdjacentes(v, w) ? "SIM" : "NÃO"));
+   379	    }
+   380	
+   381	    private void peso() {
+   382	        String id = perguntar("Identificador da aresta/arco:");
+   383	        if (id == null) {
+   384	            return;
+   385	        }
+   386	        try {
+   387	            imprimir("Peso de " + id + ": " + Aresta.formatarPeso(grafo.retornarValorAresta(id)));
+   388	        } catch (RuntimeException ex) {
+   389	            erro(ex);
+   390	        }
+   391	    }
+   392	
+   393	    private void extremidades() {
+   394	        String id = perguntar("Identificador da aresta/arco:");
+   395	        if (id == null) {
+   396	            return;
+   397	        }
+   398	        try {
+   399	            imprimir(grafo.formatarExtremidades(id));
+   400	        } catch (RuntimeException ex) {
+   401	            erro(ex);
+   402	        }
+   403	    }
+   404	
+   405	    // ============================================================
+   406	    // ALGORITMOS
+   407	    // ============================================================
+   408	
+   409	    private void prim() {
+   410	        try {
+   411	            // Não há vértice a escolher: a árvore geradora mínima é propriedade
+   412	            // do grafo e o custo total não depende de onde a construção começa.
+   413	            Grafo.ResultadoAGM agm = grafo.prim();
+   414	
+   415	            String texto = "===== PRIM: ÁRVORE GERADORA MÍNIMA =====\n";
+   416	            for (Aresta a : agm.getArestas()) {
+   417	                texto += "  " + a.getId() + ": " + a.getOrigem().getId()
+   418	                        + " -- " + a.getDestino().getId()
+   419	                        + "  peso " + a.getPesoFormatado() + "\n";
+   420	            }
+   421	            texto += "Arestas: " + agm.getArestas().size()
+   422	                    + "   CUSTO TOTAL: " + Aresta.formatarPeso(agm.getCusto());
+   423	            if (agm.isFloresta()) {
+   424	                texto += "\nGrafo desconexo: floresta com " + agm.getComponentes() + " árvores.";
+   425	            }
+   426	            imprimir(texto);
+   427	
+   428	            painel.realcar(agm.getArestas(), idsDe(agm.getArestas()), null);
+   429	        } catch (RuntimeException ex) {
+   430	            erro(ex);
+   431	        }
+   432	    }
    433	
-   434	            texto += "\nColoração própria, nenhuma aresta com as duas pontas da mesma cor: "
-   435	                    + (grafo.coloracaoValida(r.getCores()) ? "SIM" : "NÃO");
-   436	            imprimir(texto);
-   437	
-   438	            Map<String, Color> cores = new HashMap<>();
-   439	            for (Map.Entry<Vertice, Integer> e : r.getCores().entrySet()) {
-   440	                cores.put(e.getKey().getId(), PainelGrafo.corDaClasse(e.getValue()));
-   441	            }
-   442	            painel.realcar(null, null, cores);
-   443	        } catch (RuntimeException ex) {
-   444	            erro(ex);
-   445	        }
-   446	    }
-   447	
-   448	    private void aEstrela() {
-   449	        String origem = perguntar("Cidade de origem:");
-   450	        if (origem == null) {
-   451	            return;
-   452	        }
-   453	        String destino = perguntar("Cidade de destino:");
-   454	        if (destino == null) {
-   455	            return;
-   456	        }
-   457	        try {
-   458	            Grafo.ResultadoCaminho r = grafo.aEstrela(origem, destino);
-   459	
-   460	            String texto = "===== A*: CAMINHO MÍNIMO =====\n";
-   461	            texto += "Origem: " + r.getOrigem().getId()
-   462	                    + "   Destino: " + r.getDestino().getId() + "\n\n";
-   463	
-   464	            // O enunciado exige a tabela h(n) na tela, montada em relação ao
-   465	            // destino escolhido e calculada pela fórmula de Haversine.
-   466	            texto += "h(n) em linha reta até " + r.getDestino().getId()
-   467	                    + ", pela fórmula de Haversine:\n";
-   468	            for (Map.Entry<Vertice, Double> e : grafo.heuristicas(destino).entrySet()) {
-   469	                texto += String.format("  %-20s %8.1f km%n", e.getKey().getId(), e.getValue());
-   470	            }
-   471	
-   472	            texto += "\nOrdem de expansão: " + r.getOrdemExpansao() + "\n";
+   434	    private void busca() {
+   435	        String origem = perguntar("Vértice de saída:");
+   436	        if (origem == null) {
+   437	            return;
+   438	        }
+   439	        String destino = perguntar("Vértice de chegada:");
+   440	        if (destino == null) {
+   441	            return;
+   442	        }
+   443	        try {
+   444	            Grafo.ResultadoBusca b = grafo.buscaEmProfundidade(origem, destino);
+   445	
+   446	            String texto = "===== BUSCA EM PROFUNDIDADE GUIADA =====\n";
+   447	            texto += "Saída: " + b.getOrigem().getId()
+   448	                    + "   Chegada: " + b.getDestino().getId() + "\n";
+   449	            texto += "Ordem de visita: " + b.getOrdemVisita() + "\n";
+   450	            texto += "Arestas da árvore:\n";
+   451	            for (Aresta a : b.getArestasArvore()) {
+   452	                texto += "  " + a.getId() + ": " + a.getOrigem().getId()
+   453	                        + (grafo.isDirigido() ? " -> " : " -- ") + a.getDestino().getId()
+   454	                        + "  peso " + a.getPesoFormatado() + "\n";
+   455	            }
+   456	            if (b.isEncontrou()) {
+   457	                texto += "Caminho: " + b.getCaminhoVertices()
+   458	                        + "   custo " + Aresta.formatarPeso(b.getCustoCaminho());
+   459	            } else {
+   460	                texto += b.getDestino().getId() + " não é alcançável a partir de "
+   461	                        + b.getOrigem().getId() + ".";
+   462	            }
+   463	            imprimir(texto);
+   464	
+   465	            Map<String, Color> cores = new HashMap<>();
+   466	            cores.put(b.getOrigem().getId(), new Color(0xA8, 0xE0, 0xB0));
+   467	            cores.put(b.getDestino().getId(), new Color(0xF5, 0xB4, 0xA8));
+   468	            painel.realcar(b.getArestasArvore(), idsDe(b.getCaminhoArestas()), cores);
+   469	        } catch (RuntimeException ex) {
+   470	            erro(ex);
+   471	        }
+   472	    }
    473	
-   474	            if (r.isEncontrou()) {
-   475	                texto += "CAMINHO: " + r.getCaminhoVertices() + "\n";
-   476	                texto += "Arestas percorridas:\n";
-   477	                for (Aresta a : r.getCaminhoArestas()) {
-   478	                    texto += "  " + a.getId() + ": " + a.getOrigem().getId()
-   479	                            + (grafo.isDirigido() ? " -> " : " -- ") + a.getDestino().getId()
-   480	                            + "  " + a.getPesoFormatado() + " km\n";
-   481	                }
-   482	                texto += "CUSTO TOTAL: " + Aresta.formatarPeso(r.getCustoTotal()) + " km";
-   483	            } else {
-   484	                texto += r.getDestino().getId() + " não é alcançável a partir de "
-   485	                        + r.getOrigem().getId() + ".";
-   486	            }
+   474	    private void dsatur() {
+   475	        try {
+   476	            Grafo.ResultadoColoracao r = grafo.dsatur();
+   477	
+   478	            String texto = "===== DSATUR: COLORAÇÃO DO GRAFO =====\n";
+   479	            texto += "Cores utilizadas: " + r.getTotalCores() + "\n\n";
+   480	
+   481	            for (Vertice v : grafo.getVertices()) {
+   482	                texto += String.format("  %-20s cor %d%n", v.getId(), r.getCores().get(v));
+   483	            }
+   484	
+   485	            texto += "\nColoração própria, nenhuma aresta com as duas pontas da mesma cor: "
+   486	                    + (grafo.coloracaoValida(r.getCores()) ? "SIM" : "NÃO");
    487	            imprimir(texto);
    488	
    489	            Map<String, Color> cores = new HashMap<>();
-   490	            cores.put(r.getOrigem().getId(), new Color(0xA8, 0xE0, 0xB0));
-   491	            cores.put(r.getDestino().getId(), new Color(0xF5, 0xB4, 0xA8));
-   492	            painel.realcar(null, idsDe(r.getCaminhoArestas()), cores);
-   493	        } catch (RuntimeException ex) {
-   494	            erro(ex);
-   495	        }
-   496	    }
-   497	
-   498	    private void roy() {
-   499	        List<List<Vertice>> componentes = grafo.royComponentes();
-   500	
-   501	        String texto = "===== ROY: COMPONENTES "
-   502	                + (grafo.isDirigido() ? "FORTEMENTE CONEXAS" : "CONEXAS") + " =====\n";
-   503	
-   504	        Map<String, Color> cores = new HashMap<>();
-   505	        for (int i = 0; i < componentes.size(); i++) {
-   506	            texto += "C" + (i + 1) + " = " + componentes.get(i) + "\n";
-   507	            for (Vertice v : componentes.get(i)) {
-   508	                cores.put(v.getId(), PainelGrafo.PALETA[i % PainelGrafo.PALETA.length]);
-   509	            }
-   510	        }
-   511	        texto += "Total de componentes: " + componentes.size();
-   512	        imprimir(texto);
-   513	
-   514	        painel.realcar(null, null, cores);
-   515	    }
-   516	
-   517	    // ============================================================
-   518	    // APOIO
-   519	    // ============================================================
-   520	
-   521	    private Set<String> idsDe(List<Aresta> arestas) {
-   522	        Set<String> ids = new HashSet<>();
-   523	        for (Aresta a : arestas) {
-   524	            ids.add(a.getId());
-   525	        }
-   526	        return ids;
-   527	    }
-   528	
-   529	    private String perguntar(String mensagem) {
-   530	        String texto = JOptionPane.showInputDialog(this, mensagem);
-   531	        return (texto == null || texto.trim().isEmpty()) ? null : texto.trim();
-   532	    }
-   533	
-   534	    private void imprimir(String texto) {
-   535	        saida.append(texto + "\n\n");
-   536	        saida.setCaretPosition(saida.getDocument().getLength());
-   537	        status.setText("Tipo: " + (grafo.isDirigido() ? "dirigido" : "não dirigido")
-   538	                + "     Vértices: " + grafo.getVertices().size()
-   539	                + "     Ligações: " + grafo.getArestas().size()
-   540	                + "     Representação: lista de adjacência");
-   541	        painel.repaint();
-   542	    }
-   543	
-   544	    private void erro(RuntimeException ex) {
-   545	        JOptionPane.showMessageDialog(this, ex.getMessage(), "Erro", JOptionPane.ERROR_MESSAGE);
-   546	    }
-   547	}
-
+   490	            for (Map.Entry<Vertice, Integer> e : r.getCores().entrySet()) {
+   491	                cores.put(e.getKey().getId(), PainelGrafo.corDaClasse(e.getValue()));
+   492	            }
+   493	            painel.realcar(null, null, cores);
+   494	        } catch (RuntimeException ex) {
+   495	            erro(ex);
+   496	        }
+   497	    }
+   498	
+   499	    private void aEstrela() {
+   500	        String origem = perguntar("Cidade de origem:");
+   501	        if (origem == null) {
+   502	            return;
+   503	        }
+   504	        String destino = perguntar("Cidade de destino:");
+   505	        if (destino == null) {
+   506	            return;
+   507	        }
+   508	        try {
+   509	            Grafo.ResultadoCaminho r = grafo.aEstrela(origem, destino);
+   510	
+   511	            String texto = "===== A*: CAMINHO MÍNIMO =====\n";
+   512	            texto += "Origem: " + r.getOrigem().getId()
+   513	                    + "   Destino: " + r.getDestino().getId() + "\n\n";
+   514	
+   515	            // O enunciado exige a tabela h(n) na tela, montada em relação ao
+   516	            // destino escolhido e calculada pela fórmula de Haversine.
+   517	            texto += "h(n) em linha reta até " + r.getDestino().getId()
+   518	                    + ", pela fórmula de Haversine:\n";
+   519	            for (Map.Entry<Vertice, Double> e : grafo.heuristicas(destino).entrySet()) {
+   520	                texto += String.format("  %-20s %8.1f km%n", e.getKey().getId(), e.getValue());
+   521	            }
+   522	
+   523	            texto += "\nOrdem de expansão: " + r.getOrdemExpansao() + "\n";
+   524	
+   525	            if (r.isEncontrou()) {
+   526	                texto += "CAMINHO: " + r.getCaminhoVertices() + "\n";
+   527	                texto += "Arestas percorridas:\n";
+   528	                for (Aresta a : r.getCaminhoArestas()) {
+   529	                    texto += "  " + a.getId() + ": " + a.getOrigem().getId()
+   530	                            + (grafo.isDirigido() ? " -> " : " -- ") + a.getDestino().getId()
+   531	                            + "  " + a.getPesoFormatado() + " km\n";
+   532	                }
+   533	                texto += "CUSTO TOTAL: " + Aresta.formatarPeso(r.getCustoTotal()) + " km";
+   534	            } else {
+   535	                texto += r.getDestino().getId() + " não é alcançável a partir de "
+   536	                        + r.getOrigem().getId() + ".";
+   537	            }
+   538	            imprimir(texto);
+   539	
+   540	            Map<String, Color> cores = new HashMap<>();
+   541	            cores.put(r.getOrigem().getId(), new Color(0xA8, 0xE0, 0xB0));
+   542	            cores.put(r.getDestino().getId(), new Color(0xF5, 0xB4, 0xA8));
+   543	            painel.realcar(null, idsDe(r.getCaminhoArestas()), cores);
+   544	        } catch (RuntimeException ex) {
+   545	            erro(ex);
+   546	        }
+   547	    }
+   548	
+   549	    private void roy() {
+   550	        List<List<Vertice>> componentes = grafo.royComponentes();
+   551	
+   552	        String texto = "===== ROY: COMPONENTES "
+   553	                + (grafo.isDirigido() ? "FORTEMENTE CONEXAS" : "CONEXAS") + " =====\n";
+   554	
+   555	        Map<String, Color> cores = new HashMap<>();
+   556	        for (int i = 0; i < componentes.size(); i++) {
+   557	            texto += "C" + (i + 1) + " = " + componentes.get(i) + "\n";
+   558	            for (Vertice v : componentes.get(i)) {
+   559	                cores.put(v.getId(), PainelGrafo.PALETA[i % PainelGrafo.PALETA.length]);
+   560	            }
+   561	        }
+   562	        texto += "Total de componentes: " + componentes.size();
+   563	        imprimir(texto);
+   564	
+   565	        painel.realcar(null, null, cores);
+   566	    }
+   567	
+   568	    // ============================================================
+   569	    // CAIXEIRO VIAJANTE
+   570	    // ============================================================
+   571	
+   572	    /** Estado inicial da pergunta feita no começo de cada geração. */
+   573	    private static final int PERGUNTAR = 0;
+   574	
+   575	    /** O usuário pediu para não ser mais questionado nesta execução. */
+   576	    private static final int NAO_PERGUNTAR_MAIS = -1;
+   577	
+   578	    /**
+   579	     Pede os parâmetros do algoritmo genético em um único formulário e
+   580	     dispara a busca. Os limites de cada parâmetro são os definidos pelo
+   581	     trabalho e são conferidos antes de a busca começar.
+   582	     */
+   583	    private void caixeiroViajante() {
+   584	        if (grafo.getVertices().size() < 3) {
+   585	            erro(new IllegalArgumentException(
+   586	                    "O caixeiro viajante precisa de pelo menos 3 cidades no grafo."));
+   587	            return;
+   588	        }
+   589	
+   590	        JTextField campoDeposito = new JTextField(grafo.getVertices().get(0).getId());
+   591	        JTextField campoPopulacao = new JTextField("300");
+   592	        JTextField campoIntervalo = new JTextField("80");
+   593	        JTextField campoCruzamento = new JTextField("70");
+   594	        JTextField campoMutacao = new JTextField("1");
+   595	        JTextField campoGeracoes = new JTextField("50");
+   596	
+   597	        JPanel formulario = new JPanel(new GridLayout(0, 2, 6, 4));
+   598	        formulario.add(new JLabel("Cidade do depósito (saída e chegada):"));
+   599	        formulario.add(campoDeposito);
+   600	        formulario.add(new JLabel("Tamanho da população (mínimo 100):"));
+   601	        formulario.add(campoPopulacao);
+   602	        formulario.add(new JLabel("Intervalo de geração, % substituída:"));
+   603	        formulario.add(campoIntervalo);
+   604	        formulario.add(new JLabel("Taxa de cruzamento, % (60 a 80):"));
+   605	        formulario.add(campoCruzamento);
+   606	        formulario.add(new JLabel("Taxa de mutação, % (0,5 a 1):"));
+   607	        formulario.add(campoMutacao);
+   608	        formulario.add(new JLabel("Máximo de gerações (mínimo 50):"));
+   609	        formulario.add(campoGeracoes);
+   610	
+   611	        int opcao = JOptionPane.showConfirmDialog(this, formulario,
+   612	                "Caixeiro viajante: parâmetros do algoritmo genético",
+   613	                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+   614	        if (opcao != JOptionPane.OK_OPTION) {
+   615	            return;
+   616	        }
+   617	
+   618	        try {
+   619	            AlgoritmoGenetico.Parametros parametros = new AlgoritmoGenetico.Parametros();
+   620	            parametros.tamanhoPopulacao = Integer.parseInt(campoPopulacao.getText().trim());
+   621	            parametros.intervaloGeracao = Integer.parseInt(campoIntervalo.getText().trim());
+   622	            parametros.taxaCruzamento = lerDecimal(campoCruzamento.getText());
+   623	            parametros.taxaMutacao = lerDecimal(campoMutacao.getText());
+   624	            parametros.maxGeracoes = Integer.parseInt(campoGeracoes.getText().trim());
+   625	
+   626	            String idDeposito = campoDeposito.getText().trim();
+   627	            Vertice deposito = grafo.buscarVertice(idDeposito);
+   628	            if (deposito == null) {
+   629	                throw new IllegalArgumentException("O depósito não existe no grafo: " + idDeposito);
+   630	            }
+   631	
+   632	            executarAlgoritmoGenetico(
+   633	                    new AlgoritmoGenetico(grafo, deposito, parametros), parametros);
+   634	        } catch (NumberFormatException ex) {
+   635	            erro(new IllegalArgumentException("Informe apenas números nos parâmetros."));
+   636	        } catch (RuntimeException ex) {
+   637	            erro(ex);
+   638	        }
+   639	    }
+   640	
+   641	    private double lerDecimal(String texto) {
+   642	        return Double.parseDouble(texto.trim().replace(',', '.'));
+   643	    }
+   644	
+   645	    /**
+   646	     Roda a busca geração a geração.
+   647	
+   648	     Antes de cada geração o usuário é questionado se quer ver os indivíduos
+   649	     e seus custos, como pede o trabalho.
+   650	
+   651	     A busca termina por convergência, quando 80 por cento da população
+   652	     repete a mesma rota, ou ao atingir o número máximo de gerações, caso em
+   653	     que o usuário pode pedir mais 20.
+   654	     */
+   655	    private void executarAlgoritmoGenetico(AlgoritmoGenetico ag,
+   656	                                           AlgoritmoGenetico.Parametros parametros) {
+   657	        ag.inicializar();
+   658	
+   659	        String texto = "===== CAIXEIRO VIAJANTE: ALGORITMO GENÉTICO =====\n";
+   660	        texto += "Depósito: " + ag.getDeposito().getId()
+   661	                + "      Cidades no grafo: " + grafo.getVertices().size() + "\n";
+   662	        texto += "População: " + parametros.tamanhoPopulacao
+   663	                + "      Intervalo de geração: " + parametros.intervaloGeracao + "%"
+   664	                + " (" + ag.quantidadeMantida() + " melhores mantidos por elitismo)\n";
+   665	        texto += "Seleção: torneio      Cruzamento: PMX de 2 pontos, "
+   666	                + Aresta.formatarPeso(parametros.taxaCruzamento) + "%"
+   667	                + "      Mutação: troca, " + Aresta.formatarPeso(parametros.taxaMutacao) + "%\n";
+   668	        texto += "Máximo de gerações: " + parametros.maxGeracoes
+   669	                + "      Custo de ligação inexistente: "
+   670	                + Aresta.formatarPeso(ag.getPenalidade()) + "\n";
+   671	        texto += "População inicial sorteada: " + ag.quantidadeViaveis()
+   672	                + " rotas possíveis em " + parametros.tamanhoPopulacao + " indivíduos.";
+   673	        imprimir(texto);
+   674	
+   675	        int limite = parametros.maxGeracoes;
+   676	        int pergunta = PERGUNTAR;
+   677	        boolean convergiu = false;
+   678	
+   679	        while (true) {
+   680	            pergunta = perguntarPopulacao(ag, pergunta);
+   681	            ag.novaGeracao();
+   682	
+   683	            if (ag.convergiu()) {
+   684	                convergiu = true;
+   685	                break;
+   686	            }
+   687	
+   688	            if (ag.getGeracao() >= limite) {
+   689	                int opcao = JOptionPane.showConfirmDialog(this,
+   690	                        "Limite de " + limite + " gerações atingido.\n"
+   691	                                + "Melhor custo até aqui: "
+   692	                                + Aresta.formatarPeso(ag.getMelhor().getCusto())
+   693	                                + "\n\nContinuar por mais 20 gerações?",
+   694	                        "Caixeiro viajante", JOptionPane.YES_NO_OPTION,
+   695	                        JOptionPane.QUESTION_MESSAGE);
+   696	
+   697	                if (opcao != JOptionPane.YES_OPTION) {
+   698	                    break;
+   699	                }
+   700	                limite += 20;
+   701	            }
+   702	        }
+   703	
+   704	        mostrarMelhorRota(ag, convergiu);
+   705	    }
+   706	
+   707	    /**
+   708	     Questiona o usuário, no início da geração, se ele quer ver os indivíduos
+   709	     e seus custos. Mostra os 10 ou os 20 melhores, como o trabalho permite.
+   710	
+   711	     A opção de parar de perguntar existe porque a busca costuma passar de 50
+   712	     gerações, e um diálogo por geração tornaria o programa inutilizável.
+   713	     Fechar o diálogo tem o mesmo efeito.
+   714	     */
+   715	    private int perguntarPopulacao(AlgoritmoGenetico ag, int estado) {
+   716	        if (estado == NAO_PERGUNTAR_MAIS) {
+   717	            return estado;
+   718	        }
+   719	
+   720	        String[] opcoes = {"Ver 10 melhores", "Ver 20 melhores",
+   721	                "Não ver", "Parar de perguntar"};
+   722	
+   723	        int escolha = JOptionPane.showOptionDialog(this,
+   724	                "Geração " + ag.getGeracao() + ", melhor custo "
+   725	                        + Aresta.formatarPeso(ag.getMelhor().getCusto())
+   726	                        + ".\nMostrar os indivíduos da população e seus custos?",
+   727	                "Caixeiro viajante", JOptionPane.DEFAULT_OPTION,
+   728	                JOptionPane.QUESTION_MESSAGE, null, opcoes, opcoes[0]);
+   729	
+   730	        if (escolha == 0 || escolha == 1) {
+   731	            imprimir(resumoDaGeracao(ag) + "\n" + ag.formatarMelhores(escolha == 0 ? 10 : 20));
+   732	            return PERGUNTAR;
+   733	        }
+   734	        return (escolha == 2) ? PERGUNTAR : NAO_PERGUNTAR_MAIS;
+   735	    }
+   736	
+   737	    private String resumoDaGeracao(AlgoritmoGenetico ag) {
+   738	        return "----- Geração " + ag.getGeracao()
+   739	                + "   melhor custo " + Aresta.formatarPeso(ag.getMelhor().getCusto())
+   740	                + "   rotas possíveis: " + ag.quantidadeViaveis()
+   741	                + "/" + ag.getPopulacao().size()
+   742	                + "   população igual à melhor: " + Math.round(ag.percentualIguais()) + "%";
+   743	    }
+   744	
+   745	    /**
+   746	     Resultado final: a melhor rota encontrada, seu custo, os trechos
+   747	     percorridos e o desenho com a rota destacada sobre o grafo. O custo
+   748	     também vai para a legenda do desenho, como pede o trabalho.
+   749	     */
+   750	    private void mostrarMelhorRota(AlgoritmoGenetico ag, boolean convergiu) {
+   751	        Individuo melhor = ag.getMelhor();
+   752	        Vertice deposito = ag.getDeposito();
+   753	
+   754	        String texto = "===== RESULTADO DO ALGORITMO GENÉTICO =====\n";
+   755	        texto += "Gerações executadas: " + ag.getGeracao() + "\n";
+   756	        texto += "Parada por: " + (convergiu
+   757	                ? "convergência, " + Math.round(ag.percentualIguais())
+   758	                        + "% da população com a mesma rota"
+   759	                : "número máximo de gerações") + "\n\n";
+   760	
+   761	        texto += "MELHOR ROTA: " + melhor.formatarRota(deposito) + "\n";
+   762	        texto += "CUSTO TOTAL: " + Aresta.formatarPeso(melhor.getCusto()) + "\n\n";
+   763	
+   764	        texto += "Trechos percorridos:\n";
+   765	        List<Vertice> completa = melhor.rotaCompleta(deposito);
+   766	        for (int i = 0; i < completa.size() - 1; i++) {
+   767	            Aresta ligacao = grafo.arestaEntre(completa.get(i), completa.get(i + 1));
+   768	            texto += "  " + completa.get(i).getId() + " -> " + completa.get(i + 1).getId()
+   769	                    + "   " + (ligacao == null
+   770	                            ? "LIGAÇÃO INEXISTENTE, custo "
+   771	                                    + Aresta.formatarPeso(ag.getPenalidade())
+   772	                            : ligacao.getId() + ", peso " + ligacao.getPesoFormatado()) + "\n";
+   773	        }
+   774	
+   775	        if (!melhor.isViavel()) {
+   776	            texto += "\nATENÇÃO: a melhor rota encontrada ainda usa "
+   777	                    + melhor.getLigacoesInexistentes()
+   778	                    + " ligações que não existem no grafo. Execute novamente ou"
+   779	                    + " aumente o número de gerações.";
+   780	        }
+   781	        imprimir(texto);
+   782	
+   783	        // Só as ligações da rota são desenhadas, e o depósito recebe cor
+   784	        // própria. Com as 21 ligações do grafo na tela o ciclo ficaria
+   785	        // ilegível, e o que o trabalho pede é mostrar a rota.
+   786	        Map<String, Color> cores = new HashMap<>();
+   787	        cores.put(deposito.getId(), new Color(0xF5, 0xB4, 0xA8));
+   788	
+   789	        List<Aresta> arestasDaRota = melhor.arestasDaRota(grafo, deposito);
+   790	        painel.realcar(arestasDaRota, idsDe(arestasDaRota), cores);
+   791	        painel.setLegenda("Melhor rota: " + melhor.formatarRota(deposito)
+   792	                + "      custo " + Aresta.formatarPeso(melhor.getCusto()));
+   793	    }
+   794	
+   795	    // ============================================================
+   796	    // APOIO
+   797	    // ============================================================
+   798	
+   799	    private Set<String> idsDe(List<Aresta> arestas) {
+   800	        Set<String> ids = new HashSet<>();
+   801	        for (Aresta a : arestas) {
+   802	            ids.add(a.getId());
+   803	        }
+   804	        return ids;
+   805	    }
+   806	
+   807	    private String perguntar(String mensagem) {
+   808	        String texto = JOptionPane.showInputDialog(this, mensagem);
+   809	        return (texto == null || texto.trim().isEmpty()) ? null : texto.trim();
+   810	    }
+   811	
+   812	    private void imprimir(String texto) {
+   813	        saida.append(texto + "\n\n");
+   814	        saida.setCaretPosition(saida.getDocument().getLength());
+   815	        status.setText("Tipo: " + (grafo.isDirigido() ? "dirigido" : "não dirigido")
+   816	                + "     Vértices: " + grafo.getVertices().size()
+   817	                + "     Ligações: " + grafo.getArestas().size()
+   818	                + "     Representação: lista de adjacência");
+   819	        painel.repaint();
+   820	    }
+   821	
+   822	    private void erro(RuntimeException ex) {
+   823	        JOptionPane.showMessageDialog(this, ex.getMessage(), "Erro", JOptionPane.ERROR_MESSAGE);
+   824	    }
+   825	}
 
 ================================================================
   Main.java  (21 linhas)
@@ -2079,95 +3031,3 @@ Codigo fonte completo - 19/10/2026
     19	        SwingUtilities.invokeLater(() -> new TelaPrincipal().setVisible(true));
     20	    }
     21	}
-
-
-================================================================
-  ARQUIVOS DE EXEMPLO DE GRAFO
-================================================================
-
---- exemplos/coloracao-completo.txt ---
-
-# Grafo completo K5: todos ligados a todos.
-# Cada vertice e vizinho de todos os outros, entao sao necessarias
-# exatamente 5 cores. Caso extremo para o DSATUR.
-NAO_DIRIGIDO
-
-V;v1
-V;v2
-V;v3
-V;v4
-V;v5
-
-A;k1;v1;v2;1
-A;k2;v1;v3;1
-A;k3;v1;v4;1
-A;k4;v1;v5;1
-A;k5;v2;v3;1
-A;k6;v2;v4;1
-A;k7;v2;v5;1
-A;k8;v3;v4;1
-A;k9;v3;v5;1
-A;k10;v4;v5;1
-
---- exemplos/coloracao-roda.txt ---
-
-# Roda W5: um ciclo de 5 vertices mais um centro ligado a todos eles.
-# O ciclo impar exige 3 cores e o centro exige mais uma, entao o
-# numero cromatico e 4. Serve para conferir o DSATUR.
-NAO_DIRIGIDO
-
-V;Centro
-V;R1
-V;R2
-V;R3
-V;R4
-V;R5
-
-A;c1;Centro;R1;1
-A;c2;Centro;R2;1
-A;c3;Centro;R3;1
-A;c4;Centro;R4;1
-A;c5;Centro;R5;1
-A;a1;R1;R2;1
-A;a2;R2;R3;1
-A;a3;R3;R4;1
-A;a4;R4;R5;1
-A;a5;R5;R1;1
-
---- exemplos/mapa-parana.txt ---
-
-# Mapa rodoviario do Parana, usado para testar o algoritmo A*.
-# Pesos das arestas: distancia por estrada, em quilometros.
-# Coordenadas dos vertices: latitude e longitude das sedes municipais,
-# conforme o IBGE, Estrutura Territorial, Localidades:
-# https://www.ibge.gov.br/geociencias/organizacao-do-territorio/estrutura-territorial/27385-localidades.html
-# As coordenadas alimentam a formula de Haversine, que calcula h(n).
-NAO_DIRIGIDO
-
-V;Curitiba;-25.4133;-49.2679
-V;Paranagua;-25.5189;-48.5091
-V;Ponta Grossa;-25.0964;-50.1722
-V;Sao Mateus do Sul;-25.8732;-50.3855
-V;Guarapuava;-25.3863;-51.4699
-V;Londrina;-23.3355;-51.1506
-V;Maringa;-23.4240;-51.9395
-V;Umuarama;-23.7595;-53.3118
-V;Toledo;-24.7227;-53.7403
-V;Cascavel;-24.9530;-53.4796
-V;Foz do Iguacu;-25.5468;-54.5884
-V;Francisco Beltrao;-26.0802;-53.0554
-
-A;e1;Umuarama;Maringa;190
-A;e2;Umuarama;Toledo;126
-A;e3;Maringa;Londrina;114
-A;e4;Maringa;Ponta Grossa;314
-A;e5;Londrina;Ponta Grossa;273
-A;e6;Toledo;Cascavel;50
-A;e7;Cascavel;Foz do Iguacu;143
-A;e8;Cascavel;Francisco Beltrao;186
-A;e9;Cascavel;Guarapuava;250
-A;e10;Guarapuava;Ponta Grossa;165
-A;e11;Francisco Beltrao;Sao Mateus do Sul;354
-A;e12;Sao Mateus do Sul;Curitiba;157
-A;e13;Ponta Grossa;Curitiba;114
-A;e14;Curitiba;Paranagua;90

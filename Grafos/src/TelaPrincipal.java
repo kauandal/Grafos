@@ -9,10 +9,12 @@ import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
+import javax.swing.JTextField;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.awt.GridLayout;
 import java.awt.event.ActionListener;
 import java.io.File;
 import java.util.HashMap;
@@ -73,6 +75,7 @@ public class TelaPrincipal extends JFrame {
         grafoMenu.add(item("Carregar exemplo não dirigido", e -> carregarExemplo(false)));
         grafoMenu.add(item("Carregar exemplo dirigido", e -> carregarExemplo(true)));
         grafoMenu.add(item("Carregar mapa do Paraná", e -> carregarMapaParana()));
+        grafoMenu.add(item("Carregar grafo do caixeiro viajante", e -> carregarCaixeiroViajante()));
         grafoMenu.addSeparator();
         grafoMenu.add(item("Carregar grafo de arquivo", e -> carregarDeArquivo()));
         grafoMenu.add(item("Salvar grafo em arquivo", e -> salvarEmArquivo()));
@@ -97,6 +100,7 @@ public class TelaPrincipal extends JFrame {
         alg.addSeparator();
         alg.add(item("DSATUR: coloração do grafo", e -> dsatur()));
         alg.add(item("A*: caminho mínimo", e -> aEstrela()));
+        alg.add(item("Caixeiro viajante: algoritmo genético", e -> caixeiroViajante()));
 
         JMenu exibir = new JMenu("Exibição");
         exibir.add(item("Limpar destaques", e -> painel.limpar()));
@@ -196,6 +200,53 @@ public class TelaPrincipal extends JFrame {
         saida.setText("");
         imprimir("Mapa do Paraná carregado: 12 cidades e 14 estradas.\n"
                 + "Pesos em quilômetros por estrada. Coordenadas geográficas nos vértices.");
+        imprimir(grafo.formatarGrafo());
+    }
+
+    /**
+     Grafo do trabalho do caixeiro viajante: 10 cidades e 21 ligações, com o
+     depósito na cidade 1. Os pesos são os custos de deslocamento entre as
+     cidades.
+
+     O grafo é esparso: das 45 ligações possíveis entre 10 cidades, só 21
+     existem. É por isso que quase toda rota sorteada ao acaso é impossível,
+     e é o que torna obrigatório o tratamento de ligação inexistente com
+     custo muito alto dentro do algoritmo genético.
+     */
+    private void carregarCaixeiroViajante() {
+        grafo = new Grafo(false);
+
+        for (String id : new String[]{"1", "2", "3", "4", "8", "9", "10", "12", "13", "14"}) {
+            grafo.inserirVertice(id);
+        }
+
+        grafo.inserirAresta("a1", "1", "2", 20);
+        grafo.inserirAresta("a2", "1", "8", 29);
+        grafo.inserirAresta("a3", "1", "12", 29);
+        grafo.inserirAresta("a4", "1", "13", 37);
+        grafo.inserirAresta("a5", "2", "3", 25);
+        grafo.inserirAresta("a6", "2", "8", 28);
+        grafo.inserirAresta("a7", "2", "12", 39);
+        grafo.inserirAresta("a8", "3", "4", 25);
+        grafo.inserirAresta("a9", "3", "8", 30);
+        grafo.inserirAresta("a10", "3", "13", 54);
+        grafo.inserirAresta("a11", "4", "9", 23);
+        grafo.inserirAresta("a12", "4", "10", 33);
+        grafo.inserirAresta("a13", "4", "14", 56);
+        grafo.inserirAresta("a14", "8", "12", 25);
+        grafo.inserirAresta("a15", "8", "13", 22);
+        grafo.inserirAresta("a16", "9", "10", 26);
+        grafo.inserirAresta("a17", "9", "13", 34);
+        grafo.inserirAresta("a18", "9", "14", 32);
+        grafo.inserirAresta("a19", "10", "14", 30);
+        grafo.inserirAresta("a20", "12", "13", 27);
+        grafo.inserirAresta("a21", "13", "14", 24);
+
+        painel.mostrar(grafo);
+        saida.setText("");
+        imprimir("Grafo do caixeiro viajante carregado: 10 cidades e 21 ligações.\n"
+                + "Depósito na cidade 1. Use Algoritmos, Caixeiro viajante,"
+                + " para rodar o algoritmo genético.");
         imprimir(grafo.formatarGrafo());
     }
 
@@ -512,6 +563,233 @@ public class TelaPrincipal extends JFrame {
         imprimir(texto);
 
         painel.realcar(null, null, cores);
+    }
+
+    // ============================================================
+    // CAIXEIRO VIAJANTE
+    // ============================================================
+
+    /** Estado inicial da pergunta feita no começo de cada geração. */
+    private static final int PERGUNTAR = 0;
+
+    /** O usuário pediu para não ser mais questionado nesta execução. */
+    private static final int NAO_PERGUNTAR_MAIS = -1;
+
+    /**
+     Pede os parâmetros do algoritmo genético em um único formulário e
+     dispara a busca. Os limites de cada parâmetro são os definidos pelo
+     trabalho e são conferidos antes de a busca começar.
+     */
+    private void caixeiroViajante() {
+        if (grafo.getVertices().size() < 3) {
+            erro(new IllegalArgumentException(
+                    "O caixeiro viajante precisa de pelo menos 3 cidades no grafo."));
+            return;
+        }
+
+        JTextField campoDeposito = new JTextField(grafo.getVertices().get(0).getId());
+        JTextField campoPopulacao = new JTextField("300");
+        JTextField campoIntervalo = new JTextField("80");
+        JTextField campoCruzamento = new JTextField("70");
+        JTextField campoMutacao = new JTextField("1");
+        JTextField campoGeracoes = new JTextField("50");
+
+        JPanel formulario = new JPanel(new GridLayout(0, 2, 6, 4));
+        formulario.add(new JLabel("Cidade do depósito (saída e chegada):"));
+        formulario.add(campoDeposito);
+        formulario.add(new JLabel("Tamanho da população (mínimo 100):"));
+        formulario.add(campoPopulacao);
+        formulario.add(new JLabel("Intervalo de geração, % substituída:"));
+        formulario.add(campoIntervalo);
+        formulario.add(new JLabel("Taxa de cruzamento, % (60 a 80):"));
+        formulario.add(campoCruzamento);
+        formulario.add(new JLabel("Taxa de mutação, % (0,5 a 1):"));
+        formulario.add(campoMutacao);
+        formulario.add(new JLabel("Máximo de gerações (mínimo 50):"));
+        formulario.add(campoGeracoes);
+
+        int opcao = JOptionPane.showConfirmDialog(this, formulario,
+                "Caixeiro viajante: parâmetros do algoritmo genético",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+        if (opcao != JOptionPane.OK_OPTION) {
+            return;
+        }
+
+        try {
+            AlgoritmoGenetico.Parametros parametros = new AlgoritmoGenetico.Parametros();
+            parametros.tamanhoPopulacao = Integer.parseInt(campoPopulacao.getText().trim());
+            parametros.intervaloGeracao = Integer.parseInt(campoIntervalo.getText().trim());
+            parametros.taxaCruzamento = lerDecimal(campoCruzamento.getText());
+            parametros.taxaMutacao = lerDecimal(campoMutacao.getText());
+            parametros.maxGeracoes = Integer.parseInt(campoGeracoes.getText().trim());
+
+            String idDeposito = campoDeposito.getText().trim();
+            Vertice deposito = grafo.buscarVertice(idDeposito);
+            if (deposito == null) {
+                throw new IllegalArgumentException("O depósito não existe no grafo: " + idDeposito);
+            }
+
+            executarAlgoritmoGenetico(
+                    new AlgoritmoGenetico(grafo, deposito, parametros), parametros);
+        } catch (NumberFormatException ex) {
+            erro(new IllegalArgumentException("Informe apenas números nos parâmetros."));
+        } catch (RuntimeException ex) {
+            erro(ex);
+        }
+    }
+
+    private double lerDecimal(String texto) {
+        return Double.parseDouble(texto.trim().replace(',', '.'));
+    }
+
+    /**
+     Roda a busca geração a geração.
+
+     Antes de cada geração o usuário é questionado se quer ver os indivíduos
+     e seus custos, como pede o trabalho.
+
+     A busca termina por convergência, quando 80 por cento da população
+     repete a mesma rota, ou ao atingir o número máximo de gerações, caso em
+     que o usuário pode pedir mais 20.
+     */
+    private void executarAlgoritmoGenetico(AlgoritmoGenetico ag,
+                                           AlgoritmoGenetico.Parametros parametros) {
+        ag.inicializar();
+
+        String texto = "===== CAIXEIRO VIAJANTE: ALGORITMO GENÉTICO =====\n";
+        texto += "Depósito: " + ag.getDeposito().getId()
+                + "      Cidades no grafo: " + grafo.getVertices().size() + "\n";
+        texto += "População: " + parametros.tamanhoPopulacao
+                + "      Intervalo de geração: " + parametros.intervaloGeracao + "%"
+                + " (" + ag.quantidadeMantida() + " melhores mantidos por elitismo)\n";
+        texto += "Seleção: torneio      Cruzamento: PMX de 2 pontos, "
+                + Aresta.formatarPeso(parametros.taxaCruzamento) + "%"
+                + "      Mutação: troca, " + Aresta.formatarPeso(parametros.taxaMutacao) + "%\n";
+        texto += "Máximo de gerações: " + parametros.maxGeracoes
+                + "      Custo de ligação inexistente: "
+                + Aresta.formatarPeso(ag.getPenalidade()) + "\n";
+        texto += "População inicial sorteada: " + ag.quantidadeViaveis()
+                + " rotas possíveis em " + parametros.tamanhoPopulacao + " indivíduos.";
+        imprimir(texto);
+
+        int limite = parametros.maxGeracoes;
+        int pergunta = PERGUNTAR;
+        boolean convergiu = false;
+
+        while (true) {
+            pergunta = perguntarPopulacao(ag, pergunta);
+            ag.novaGeracao();
+
+            if (ag.convergiu()) {
+                convergiu = true;
+                break;
+            }
+
+            if (ag.getGeracao() >= limite) {
+                int opcao = JOptionPane.showConfirmDialog(this,
+                        "Limite de " + limite + " gerações atingido.\n"
+                                + "Melhor custo até aqui: "
+                                + Aresta.formatarPeso(ag.getMelhor().getCusto())
+                                + "\n\nContinuar por mais 20 gerações?",
+                        "Caixeiro viajante", JOptionPane.YES_NO_OPTION,
+                        JOptionPane.QUESTION_MESSAGE);
+
+                if (opcao != JOptionPane.YES_OPTION) {
+                    break;
+                }
+                limite += 20;
+            }
+        }
+
+        mostrarMelhorRota(ag, convergiu);
+    }
+
+    /**
+     Questiona o usuário, no início da geração, se ele quer ver os indivíduos
+     e seus custos. Mostra os 10 ou os 20 melhores, como o trabalho permite.
+
+     A opção de parar de perguntar existe porque a busca costuma passar de 50
+     gerações, e um diálogo por geração tornaria o programa inutilizável.
+     Fechar o diálogo tem o mesmo efeito.
+     */
+    private int perguntarPopulacao(AlgoritmoGenetico ag, int estado) {
+        if (estado == NAO_PERGUNTAR_MAIS) {
+            return estado;
+        }
+
+        String[] opcoes = {"Ver 10 melhores", "Ver 20 melhores",
+                "Não ver", "Parar de perguntar"};
+
+        int escolha = JOptionPane.showOptionDialog(this,
+                "Geração " + ag.getGeracao() + ", melhor custo "
+                        + Aresta.formatarPeso(ag.getMelhor().getCusto())
+                        + ".\nMostrar os indivíduos da população e seus custos?",
+                "Caixeiro viajante", JOptionPane.DEFAULT_OPTION,
+                JOptionPane.QUESTION_MESSAGE, null, opcoes, opcoes[0]);
+
+        if (escolha == 0 || escolha == 1) {
+            imprimir(resumoDaGeracao(ag) + "\n" + ag.formatarMelhores(escolha == 0 ? 10 : 20));
+            return PERGUNTAR;
+        }
+        return (escolha == 2) ? PERGUNTAR : NAO_PERGUNTAR_MAIS;
+    }
+
+    private String resumoDaGeracao(AlgoritmoGenetico ag) {
+        return "----- Geração " + ag.getGeracao()
+                + "   melhor custo " + Aresta.formatarPeso(ag.getMelhor().getCusto())
+                + "   rotas possíveis: " + ag.quantidadeViaveis()
+                + "/" + ag.getPopulacao().size()
+                + "   população igual à melhor: " + Math.round(ag.percentualIguais()) + "%";
+    }
+
+    /**
+     Resultado final: a melhor rota encontrada, seu custo, os trechos
+     percorridos e o desenho com a rota destacada sobre o grafo. O custo
+     também vai para a legenda do desenho, como pede o trabalho.
+     */
+    private void mostrarMelhorRota(AlgoritmoGenetico ag, boolean convergiu) {
+        Individuo melhor = ag.getMelhor();
+        Vertice deposito = ag.getDeposito();
+
+        String texto = "===== RESULTADO DO ALGORITMO GENÉTICO =====\n";
+        texto += "Gerações executadas: " + ag.getGeracao() + "\n";
+        texto += "Parada por: " + (convergiu
+                ? "convergência, " + Math.round(ag.percentualIguais())
+                        + "% da população com a mesma rota"
+                : "número máximo de gerações") + "\n\n";
+
+        texto += "MELHOR ROTA: " + melhor.formatarRota(deposito) + "\n";
+        texto += "CUSTO TOTAL: " + Aresta.formatarPeso(melhor.getCusto()) + "\n\n";
+
+        texto += "Trechos percorridos:\n";
+        List<Vertice> completa = melhor.rotaCompleta(deposito);
+        for (int i = 0; i < completa.size() - 1; i++) {
+            Aresta ligacao = grafo.arestaEntre(completa.get(i), completa.get(i + 1));
+            texto += "  " + completa.get(i).getId() + " -> " + completa.get(i + 1).getId()
+                    + "   " + (ligacao == null
+                            ? "LIGAÇÃO INEXISTENTE, custo "
+                                    + Aresta.formatarPeso(ag.getPenalidade())
+                            : ligacao.getId() + ", peso " + ligacao.getPesoFormatado()) + "\n";
+        }
+
+        if (!melhor.isViavel()) {
+            texto += "\nATENÇÃO: a melhor rota encontrada ainda usa "
+                    + melhor.getLigacoesInexistentes()
+                    + " ligações que não existem no grafo. Execute novamente ou"
+                    + " aumente o número de gerações.";
+        }
+        imprimir(texto);
+
+        // Só as ligações da rota são desenhadas, e o depósito recebe cor
+        // própria. Com as 21 ligações do grafo na tela o ciclo ficaria
+        // ilegível, e o que o trabalho pede é mostrar a rota.
+        Map<String, Color> cores = new HashMap<>();
+        cores.put(deposito.getId(), new Color(0xF5, 0xB4, 0xA8));
+
+        List<Aresta> arestasDaRota = melhor.arestasDaRota(grafo, deposito);
+        painel.realcar(arestasDaRota, idsDe(arestasDaRota), cores);
+        painel.setLegenda("Melhor rota: " + melhor.formatarRota(deposito)
+                + "      custo " + Aresta.formatarPeso(melhor.getCusto()));
     }
 
     // ============================================================

@@ -65,6 +65,30 @@ public class Grafo {
     }
 
     /**
+     Ligação de menor peso entre dois vértices, ou null quando não existe
+     ligação entre eles. A busca percorre a lista de adjacência do primeiro
+     vértice, que é exatamente a representação exigida pelo trabalho.
+
+     Em grafo dirigido encontra apenas arco que sai de v, porque a lista de
+     adjacência de v guarda só os arcos de saída. Havendo mais de uma ligação
+     entre o mesmo par, vale a de menor peso, que é a que qualquer rota
+     preferiria usar.
+
+     Usado pelo algoritmo genético para custear cada trecho da rota do
+     caixeiro viajante e para saber quando um trecho não existe.
+     */
+    public Aresta arestaEntre(Vertice v, Vertice w) {
+        Aresta menor = null;
+
+        for (Aresta a : v.getAdjacencias()) {
+            if (a.oposto(v) == w && (menor == null || a.getPeso() < menor.getPeso())) {
+                menor = a;
+            }
+        }
+        return menor;
+    }
+
+    /**
      Arestas incidentes sobre cada vértice, ignorando o sentido.
      Em grafo não dirigido isso já é a própria lista de adjacência. Em grafo
      dirigido a lista de adjacência guarda apenas os arcos que saem do vértice,

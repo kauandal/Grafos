@@ -2,6 +2,7 @@ import javax.swing.JPanel;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Dimension;
+import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
@@ -39,6 +40,9 @@ public class PainelGrafo extends JPanel {
     private Set<String> destacadas = new HashSet<>();
     private Map<String, Color> coresVertices = new HashMap<>();
 
+    /** Texto opcional escrito sobre o desenho, por exemplo o custo da rota. */
+    private String legenda = "";
+
     private final Map<String, Point> posicoes = new HashMap<>();
 
     public PainelGrafo(Grafo grafo) {
@@ -65,7 +69,27 @@ public class PainelGrafo extends JPanel {
         arestasVisiveis = null;
         destacadas = new HashSet<>();
         coresVertices = new HashMap<>();
+        legenda = "";
         repaint();
+    }
+
+    /**
+     Define o texto escrito no canto do desenho. É o que permite mostrar o
+     custo de uma rota na própria figura, e não só na área de texto.
+     */
+    public void setLegenda(String texto) {
+        this.legenda = (texto == null) ? "" : texto;
+        repaint();
+    }
+
+    /** Escreve a legenda no canto superior esquerdo, por cima do desenho. */
+    private void desenharLegenda(Graphics2D g2) {
+        if (legenda.isEmpty()) {
+            return;
+        }
+        g2.setColor(COR_DESTAQUE);
+        g2.setFont(g2.getFont().deriveFont(Font.BOLD, 14f));
+        g2.drawString(legenda, 12, 22);
     }
 
     @Override
@@ -89,6 +113,8 @@ public class PainelGrafo extends JPanel {
         for (Vertice v : grafo.getVertices()) {
             desenharVertice(g2, v);
         }
+
+        desenharLegenda(g2);
     }
 
     /** Distribui os vértices igualmente em uma circunferência. */
